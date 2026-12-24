@@ -1,0 +1,11 @@
+baseline:
+  CONTEXT_STRATEGY: structured
+  ERROR_FEEDBACK: "true"
+  MAX_STEPS: 10
+  LLM_MODEL: Qwen2.5-Coder-7B-Instruct
+variants:
+  - {CONTEXT_STRATEGY: full}
+  - {CONTEXT_STRATEGY: truncate}
+  - {ERROR_FEEDBACK: "false"}
+  - {MAX_STEPS: 5}
+  - {LLM_MODEL: deepseek-chat}

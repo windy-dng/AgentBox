@@ -1,0 +1,13 @@
+baseline:
+  protocol: codeact
+  context_strategy: structured
+  error_feedback: true
+  max_steps: 10
+  repeat_limit: 2
+variants:
+  - {protocol: single_pass}
+  - {error_feedback: false}
+  - {context_strategy: full}
+  - {context_strategy: truncate}
+  - {max_steps: 5}
+  - {repeat_limit: 10}

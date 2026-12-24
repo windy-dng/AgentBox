@@ -1,0 +1,331 @@
+{
+  "uid": "agentbox-runtime",
+  "title": "AgentBox 运行监控",
+  "schemaVersion": 39,
+  "tags": [
+    "agentbox"
+  ],
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "会话与容器池",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(agentbox_sessions_active)",
+          "legendFormat": "活跃会话",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(agentbox_pool_ready)",
+          "legendFormat": "可用预热容器",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "获取会话的耗时",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le,source) (rate(agentbox_session_acquire_seconds_bucket[5m])))",
+          "legendFormat": "{{source}} P50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le,source) (rate(agentbox_session_acquire_seconds_bucket[5m])))",
+          "legendFormat": "{{source}} P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le,source) (rate(agentbox_session_acquire_seconds_bucket[5m])))",
+          "legendFormat": "{{source}} P99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "执行耗时",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentbox_execute_seconds_bucket[5m])))",
+          "legendFormat": "P50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentbox_execute_seconds_bucket[5m])))",
+          "legendFormat": "P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentbox_execute_seconds_bucket[5m])))",
+          "legendFormat": "P99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "排队与处理中",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (stream) (agentbox_queue_depth)",
+          "legendFormat": "{{stream}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "准入拒绝速率",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (rate(agentbox_capacity_rejections_total[5m]))",
+          "legendFormat": "{{reason}} / s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "内核重启次数（5 分钟）",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (increase(agentbox_kernel_restarts_total[5m]))",
+          "legendFormat": "{{reason}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "任务结束速率",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (rate(agentbox_tasks_total[5m]))",
+          "legendFormat": "{{status}} / s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "模型用量",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "agentbox-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (direction) (rate(agentbox_llm_tokens_total[5m]))",
+          "legendFormat": "{{direction}} tokens / s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "agentbox-prom"
+          },
+          "range": true
+        }
+      ]
+    }
+  ]
+}

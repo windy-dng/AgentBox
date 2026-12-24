@@ -1,0 +1,113 @@
+name: agentbox
+services:
+  redis:
+    image: redis:7-alpine
+    pull_policy: never
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["state:/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 4s
+      timeout: 3s
+      retries: 12
+  runtime:
+    image: agentbox-runtime:local
+    pull_policy: never
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - inputs:/data
+    environment:
+      AGENTBOX_API_KEYS: "${AGENTBOX_API_KEYS:-}"
+      NAMESPACE: "${NAMESPACE:-agentbox}"
+      SANDBOX_IMAGE: "${SANDBOX_IMAGE:-agentbox-sandbox:latest}"
+      SANDBOX_MEM_MB: "${SANDBOX_MEM_MB:-1024}"
+      SANDBOX_CPUS: "${SANDBOX_CPUS:-1}"
+      SANDBOX_DISK_MB: "${SANDBOX_DISK_MB:-512}"
+      SANDBOX_PIDS_LIMIT: "${SANDBOX_PIDS_LIMIT:-128}"
+      OUTPUT_CAP_BYTES: "${OUTPUT_CAP_BYTES:-1048576}"
+      MAX_FILE_BYTES: "${MAX_FILE_BYTES:-16777216}"
+      MAX_EXEC_TIMEOUT_S: "${MAX_EXEC_TIMEOUT_S:-120}"
+      DEFAULT_EXEC_TIMEOUT_S: "${DEFAULT_EXEC_TIMEOUT_S:-30}"
+      INTERRUPT_GRACE_S: "${INTERRUPT_GRACE_S:-3}"
+      POOL_ENABLED: "${POOL_ENABLED:-false}"
+      POOL_TARGET_SIZE: "${POOL_TARGET_SIZE:-8}"
+      POOL_MAX_TOTAL: "${POOL_MAX_TOTAL:-64}"
+      CREATE_CONCURRENCY: "${CREATE_CONCURRENCY:-8}"
+      ACQUIRE_TIMEOUT_S: "${ACQUIRE_TIMEOUT_S:-5}"
+      RELEASE_POLICY: "${RELEASE_POLICY:-destroy}"
+      DEFAULT_IDLE_TTL_S: "${DEFAULT_IDLE_TTL_S:-600}"
+      MAX_SESSIONS_PER_TENANT: "${MAX_SESSIONS_PER_TENANT:-16}"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379/0}"
+      MAX_QUEUE_DEPTH: "${MAX_QUEUE_DEPTH:-500}"
+      TASK_EVENT_LIMIT: "${TASK_EVENT_LIMIT:-2000}"
+      ADMISSION_ENABLED: "${ADMISSION_ENABLED:-true}"
+      RATE_LIMIT_RPS: "${RATE_LIMIT_RPS:-20}"
+      RATE_LIMIT_BURST: "${RATE_LIMIT_BURST:-40}"
+      DATA_DIR: "${DATA_DIR:-/data}"
+      LLM_MODEL: "${LLM_MODEL:-Qwen2.5-Coder-7B-Instruct}"
+      MAX_STEPS: "${MAX_STEPS:-10}"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as r; r.urlopen('http://127.0.0.1:8000/readyz',timeout=4)"]
+      interval: 6s
+      timeout: 5s
+      retries: 12
+  worker:
+    image: agentbox-runtime:local
+    pull_policy: never
+    command: ["python","-m","agentbox.queue.worker"]
+    volumes: ["inputs:/data:ro"]
+    depends_on:
+      runtime:
+        condition: service_healthy
+    environment:
+      AGENTBOX_API_KEYS: "${AGENTBOX_API_KEYS:-}"
+      AGENTBOX_SCRIPTED: "${AGENTBOX_SCRIPTED:-false}"
+      NAMESPACE: "${NAMESPACE:-agentbox}"
+      MAX_FILE_BYTES: "${MAX_FILE_BYTES:-16777216}"
+      MAX_EXEC_TIMEOUT_S: "${MAX_EXEC_TIMEOUT_S:-120}"
+      DEFAULT_EXEC_TIMEOUT_S: "${DEFAULT_EXEC_TIMEOUT_S:-30}"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379/0}"
+      RUNTIME_URL: "${RUNTIME_URL:-http://runtime:8000}"
+      WORKER_METRICS_PORT: "${WORKER_METRICS_PORT:-9101}"
+      CLAIM_IDLE_MS: "${CLAIM_IDLE_MS:-30000}"
+      MAX_ATTEMPTS: "${MAX_ATTEMPTS:-3}"
+      TASK_EVENT_LIMIT: "${TASK_EVENT_LIMIT:-2000}"
+      DATA_DIR: "${DATA_DIR:-/data}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-http://127.0.0.1:8001/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-Qwen2.5-Coder-7B-Instruct}"
+      LLM_ALLOW_REMOTE: "${LLM_ALLOW_REMOTE:-false}"
+      LLM_TIMEOUT_S: "${LLM_TIMEOUT_S:-60}"
+      AGENT_MODE: "${AGENT_MODE:-tools}"
+      CONTEXT_STRATEGY: "${CONTEXT_STRATEGY:-structured}"
+      ERROR_FEEDBACK: "${ERROR_FEEDBACK:-true}"
+      MAX_STEPS: "${MAX_STEPS:-10}"
+      TOKEN_BUDGET: "${TOKEN_BUDGET:-60000}"
+      HEAD_CHARS: "${HEAD_CHARS:-2000}"
+      TAIL_CHARS: "${TAIL_CHARS:-1000}"
+      REPEAT_LIMIT: "${REPEAT_LIMIT:-2}"
+  prometheus:
+    profiles: ["monitor"]
+    image: prom/prometheus:latest
+    pull_policy: never
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    profiles: ["monitor"]
+    image: grafana/grafana:latest
+    pull_policy: never
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  state: {}
+  inputs: {}

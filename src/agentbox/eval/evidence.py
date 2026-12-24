@@ -1,0 +1,147 @@
+"""Read back an evaluation from its frozen inputs, traces and answers.
+
+These checks catch incomplete runs and accidental mixing of evidence. They do
+not attest that a model was used or that its analysis is mathematically sound.
+"""
+
+import hashlib
+import json
+import math
+from pathlib import Path
+
+from .scorer import score, summary
+
+
+def digest(obj: dict) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def input_hash(task: dict, content: bytes) -> str:
+    return digest({"question": task, "file_sha256": hashlib.sha256(content).hexdigest()})
+
+
+def read_metadata(folder: Path, split: dict) -> dict:
+    meta = json.loads((folder / "frozen.json").read_text("utf8"))
+    cfg = meta["config"]
+    ids = cfg["ids"]
+    name = cfg["split"]
+    if (
+        folder.is_symlink()
+        or meta["run_id"] != folder.name
+        or meta.get("official_test") is not False
+        or name not in ("test", "tune")
+        or not ids
+        or ids != split[name][: len(ids)]
+        or cfg["seed"] != split["seed"]
+        or cfg["manifest"] != split["manifest_sha256"]
+        or meta["configuration_sha256"] != digest(cfg)
+        or meta["full_holdout"] != (name == "test" and ids == split["test"])
+    ):
+        raise ValueError("Invalid frozen configuration, split or run directory")
+    return meta
+
+
+def verified_rows(
+    folder: Path,
+    meta: dict,
+    questions: dict,
+    labels: dict,
+    root: Path,
+    *,
+    partial: bool = False,
+    recover: bool = False,
+) -> list[dict]:
+    cfg = meta["config"]
+    file = folder / "per_question.jsonl"
+    if file.is_symlink():
+        raise ValueError("Unexpected results symlink")
+    rows = []
+    if file.exists():
+        with file.open(encoding="utf8") as stream:
+            rows = [json.loads(line) for line in stream]
+    if recover and partial and len(rows) < len(cfg["ids"]):
+        expected = cfg["ids"][len(rows)]
+        orphan = folder / f"trace_{expected}.json"
+        if orphan.is_symlink():
+            raise ValueError("Invalid trace path")
+        if orphan.exists():
+            content = orphan.read_bytes()
+            snapshot = json.loads(content).get("question_result")
+            if not isinstance(snapshot, dict) or "trace_sha256" in snapshot:
+                raise ValueError("Missing recovery record. Inspect interrupted run.")
+            rows.append({**snapshot, "trace_sha256": hashlib.sha256(content).hexdigest()})
+    ids = [r["id"] for r in rows]
+    if ids != cfg["ids"][: len(rows)] or (not partial and ids != cfg["ids"]):
+        raise ValueError("Missing, duplicate or out-of-order results")
+    cache = {}
+    for row in rows:
+        i = row["id"]
+        name = f"trace_{i}.json"
+        path = folder / name
+        if row["trace_path"] != name or path.is_symlink():
+            raise ValueError(f"Invalid trace for question {i}")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != row["trace_sha256"]:
+            raise ValueError(f"Trace changed for question {i}")
+        trace = json.loads(raw)
+        if "question_result" in trace and trace["question_result"] != {
+            k: v for k, v in row.items() if k != "trace_sha256"
+        }:
+            raise ValueError("Recovered result and JSONL disagree")
+        task = questions[i]
+        filename = task["file_name"]
+        if filename not in cache:
+            cache[filename] = (root / "da-dev-tables" / filename).read_bytes()
+        if (
+            trace["id"] != i
+            or trace["run_id"] != folder.name
+            or trace["input_sha256"] != input_hash(task, cache[filename])
+            or trace["configuration_sha256"] != meta["configuration_sha256"]
+            or row["model"] != cfg["llm_model"]
+            or row["model"] == "scripted"
+            or row.get("scripted")
+            or row["prompt_version"] != cfg["prompt_version"]
+            or row["status"] not in ("succeeded", "failed")
+            or not math.isfinite(row["elapsed"])
+            or row["elapsed"] < 0
+            or row["steps"] != len(trace["steps"])
+            or not trace["events"]
+        ):
+            raise ValueError(f"Evidence mismatch for question {i}")
+        terminal = trace["events"][-1]
+        passed = row["status"] == "succeeded"
+        kind = "answer" if passed else "error"
+        if terminal["type"] != kind or row[kind] != terminal["data"][kind]:
+            raise ValueError(f"Final event mismatch for question {i}")
+        checks = score(row["answer"] if passed else "", labels[i])
+        if any(row.get(k) != v for k, v in checks.items()):
+            raise ValueError(f"Score mismatch for question {i}")
+        steps = trace["steps"]
+        results = [e["data"] for e in trace["events"] if e["type"] in ("preview", "observation")]
+        errors = ("error", "timeout", "kernel_died", "interrupted")
+        used = {
+            k: sum(s["usage"].get(k, 0) for s in steps)
+            for k in ("prompt_tokens", "completion_tokens")
+        }
+        complete = all(all(k in s["usage"] and s["usage"][k] >= 0 for k in used) for s in steps)
+        counters = dict(
+            usage=used,
+            usage_complete=complete,
+            execution_errors=sum(e["status"] in errors for e in results),
+            timeouts=sum(e["status"] == "timeout" for e in results),
+            kernel_restarts=sum(bool(s.get("restarted")) for s in steps),
+            format_corrections=sum(e["type"] == "format_correction" for e in trace["events"]),
+        )
+        if any(row[k] != v for k, v in counters.items()):
+            raise ValueError(f"Trace counters disagree for question {i}")
+    return rows
+
+
+def verify_run(folder: Path, split: dict, questions: dict, labels: dict, root: Path) -> dict:
+    meta = read_metadata(folder, split)
+    rows = verified_rows(folder, meta, questions, labels, root)
+    expected = {**meta, **summary(rows)}
+    actual = json.loads((folder / "summary.json").read_text("utf8"))
+    if actual != expected:
+        raise ValueError(f"Summary does not match evidence in {folder.name}")
+    return expected
