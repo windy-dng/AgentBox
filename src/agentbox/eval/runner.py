@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from agentbox.agent.codeact import CodeAct
+from agentbox.agent.execution_evidence import has_field_contract
 from agentbox.agent.llm_client import OpenAICompatClient, validate_endpoint
 from agentbox.agent.prompts import PROMPT_VERSION
 from agentbox.config import Settings
@@ -109,6 +110,12 @@ async def run(args: argparse.Namespace, *, local: Embedded | None = None) -> Non
         audit["test"],
     )
     cfg = local.cfg if local else configured(args.variant)
+    require_evidence = bool(getattr(args, "require_evidence", False))
+    if require_evidence:
+        if local and local.protocol != "codeact":
+            raise ValueError("Strict execution evidence requires CodeAct")
+        if any(not has_field_contract(q[i]["format"]) for i in ids):
+            raise ValueError("Strict execution evidence needs unambiguous field contracts")
     conf = {
         k: getattr(cfg, k)
         for k in (
@@ -128,6 +135,7 @@ async def run(args: argparse.Namespace, *, local: Embedded | None = None) -> Non
     }
     conf.update(
         prompt_version=PROMPT_VERSION,
+        require_evidence=require_evidence,
         split=args.split,
         ids=ids,
         manifest=audit["manifest_sha256"],
@@ -219,6 +227,8 @@ async def run(args: argparse.Namespace, *, local: Embedded | None = None) -> Non
             name = task["file_name"]
             payload = {k: task[k] for k in ("question", "format", "constraints")}
             payload["files"] = [name]
+            if require_evidence:
+                payload["require_evidence"] = True
             started = time.monotonic()
             print(f"Question {len(rows) + 1}/{len(ids)} id={i}", flush=True)
             async with local.session() if local else AsyncAgentBox(args.url) as box:
@@ -278,6 +288,7 @@ def main() -> None:
     p.add_argument("--variant", type=int, help="One zero-based entry of docs/ablation.yml")
     p.add_argument("--resume", help="Exact run id; all frozen inputs must match")
     p.add_argument("--run-local", action="store_true")
+    p.add_argument("--require-evidence", action="store_true")
     asyncio.run(run(p.parse_args()))
 
 

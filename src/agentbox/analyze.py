@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from agentbox.agent.codeact import CodeAct
+from agentbox.agent.group_sums import GroupSumCheck, reference
 from agentbox.agent.llm_client import OpenAICompatClient, validate_endpoint
 from agentbox.api.schemas import Job
 from agentbox.config import Settings
@@ -14,6 +15,60 @@ from agentbox.datasets import validate_dataset
 from agentbox.errors import BoxError
 from agentbox.queue.checkpoint import load_inputs
 from agentbox.sdk import AsyncAgentBox
+
+
+def add_check_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--require-evidence", action="store_true", help="Require matching @field stdout"
+    )
+    parser.add_argument(
+        "--check-group-sums",
+        nargs=2,
+        metavar=("GROUP_BY", "VALUE"),
+        help="Independently verify top-two sums for one UTF-8 CSV with integer values",
+    )
+
+
+def analysis_job(args: argparse.Namespace) -> Job:
+    check = args.check_group_sums
+    return Job(
+        question=args.question,
+        files=args.files,
+        format=args.format,
+        require_evidence=args.require_evidence,
+        group_sum_check=GroupSumCheck(group_by=check[0], value=check[1]) if check else None,
+    )
+
+
+def input_report(job: Job, inputs: dict[str, bytes]) -> dict:
+    report = dict(
+        mode="input_check_only",
+        model_calls=0,
+        files=len(inputs),
+        bytes=sum(map(len, inputs.values())),
+    )
+    if job.group_sum_check:
+        ref = reference(job.group_sum_check, inputs[job.files[0]])
+        report["group_sum_check"] = {"rows": ref.rows, "groups": ref.groups}
+    return report
+
+
+def public_answer(result: dict) -> dict:
+    names = (
+        "status",
+        "answer",
+        "error",
+        "verification",
+        "evidence_step",
+        "evidence_corrections",
+        "group_sum_check",
+        "steps",
+        "execution_errors",
+        "format_corrections",
+        "usage",
+        "usage_complete",
+    )
+    return {k: result[k] for k in names if k in result}
 
 
 def prepare(folder: Path, job: Job, limit: int) -> dict[str, bytes]:
@@ -38,20 +93,11 @@ async def analyze(job: Job, inputs: dict[str, bytes], cfg: Settings, url: str) -
             await box.create_session()
             for name, content in inputs.items():
                 await box.upload("data/" + name, content)
-            result = await CodeAct(cfg, model).run(box, job.model_dump(exclude_none=True))
+            result = await CodeAct(cfg, model).run(
+                box, job.model_dump(exclude_none=True), inputs=inputs
+            )
             # This short-lived path does not retain the session, traces or chart files.
-            return {
-                k: result[k]
-                for k in (
-                    "status",
-                    "answer",
-                    "error",
-                    "verification",
-                    "steps",
-                    "execution_errors",
-                    "format_corrections",
-                )
-            }
+            return public_answer(result)
     finally:
         await model.aclose()
 
@@ -62,27 +108,21 @@ def main() -> None:
     p.add_argument("--files", nargs="+", required=True)
     p.add_argument("--question", required=True)
     p.add_argument("--format")
+    add_check_options(p)
     p.add_argument("--url", default="http://127.0.0.1:8000")
     p.add_argument("--run-local", action="store_true", help="Call loopback Runtime and model")
     args = p.parse_args()
     try:
         cfg = Settings()
-        job = Job(question=args.question, files=args.files, format=args.format)
+        job = analysis_job(args)
         inputs = prepare(args.directory, job, cfg.max_file_bytes)
         if not args.run_local:
-            print(
-                json.dumps(
-                    {
-                        "mode": "input_check_only",
-                        "model_calls": 0,
-                        "files": len(inputs),
-                        "bytes": sum(map(len, inputs.values())),
-                    }
-                )
-            )
+            print(json.dumps(input_report(job, inputs)))
             return
         result = asyncio.run(analyze(job, inputs, cfg, args.url))
-    except (BoxError, ValueError, OSError) as exc:
+    except BoxError as exc:
+        p.error(f"{exc.code} - {exc.message}")
+    except (ValueError, OSError) as exc:
         p.error(f"{type(exc).__name__}: check local settings, files, keys and service readiness")
     print(json.dumps(result, ensure_ascii=False))
     if result["status"] != "succeeded":

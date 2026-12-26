@@ -41,6 +41,9 @@ def plan(stage: str) -> tuple[dict, tuple]:
     variants = matrix(Path("docs/local_ablation.yml"))
     if stage == "pilot":
         variants = variants[:4]
+    if stage == "evidence":
+        # Same frozen tune split, model, prompt version and budget. Never select by score.
+        variants = [{**variants[0], "require_evidence": strict} for strict in (False, True)]
     return dict(
         stage=stage,
         split=subset,
@@ -54,7 +57,7 @@ def plan(stage: str) -> tuple[dict, tuple]:
 
 def configuration(image: str, namespace: str, variant: dict) -> Settings:
     return Settings(
-        **{k: v for k, v in variant.items() if k != "protocol"},
+        **{k: v for k, v in variant.items() if k not in ("protocol", "require_evidence")},
         namespace=namespace,
         sandbox_image=image,
         agent_mode="codeblock",
@@ -122,6 +125,7 @@ async def execute(folder: Path, info: dict, inputs: tuple, image: str) -> None:
                         limit=len(spec["ids"]),
                         url="http://127.0.0.1:8000",
                         variant=None,
+                        require_evidence=variant.get("require_evidence", False),
                         run_local=True,
                         resume=run_id if (dest / "frozen.json").exists() else None,
                     )
@@ -263,6 +267,8 @@ async def main(args: argparse.Namespace) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-local", action="store_true")
-    parser.add_argument("--stage", choices=("pilot", "tune", "holdout"), default="pilot")
+    parser.add_argument(
+        "--stage", choices=("pilot", "tune", "holdout", "evidence"), default="pilot"
+    )
     parser.add_argument("--resume")
     raise SystemExit(asyncio.run(main(parser.parse_args())))

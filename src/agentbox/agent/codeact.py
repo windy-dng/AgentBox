@@ -1,5 +1,6 @@
 """CodeAct orchestration. No host-side code execution or implicit data upload."""
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -12,8 +13,17 @@ from agentbox.observability import metrics
 
 from .answer import validated_answer
 from .context import ContextStrategy, fingerprint, observation, truncate, variables_delta
+from .execution_evidence import capture, compare, field_digest, has_field_contract, replay_digest
+from .group_sums import GroupSumCheck, reference
 from .llm_client import LLMClient, LLMResponse
-from .prompts import EXECUTE_TOOL, PROMPT_VERSION, preview_code, system_prompt, user_message
+from .prompts import (
+    EVIDENCE_CORRECTIONS,
+    EXECUTE_TOOL,
+    PROMPT_VERSION,
+    preview_code,
+    system_prompt,
+    user_message,
+)
 from .review import guidance, issue
 
 EventHandler = Callable[[str, dict], Awaitable[None]]
@@ -37,6 +47,7 @@ class State(BaseModel):
     messages: list[dict] = Field(default_factory=list)
     codes: list[str] = Field(default_factory=list)
     code_statuses: list[str] = Field(default_factory=list)
+    replay_digests: list[str] = Field(default_factory=list)
     var_summaries: dict = Field(default_factory=dict)
     steps: int = 0
     usage: dict[str, int] = Field(
@@ -47,6 +58,7 @@ class State(BaseModel):
     trace: list[dict] = Field(default_factory=list)
     outputs: list[dict] = Field(default_factory=list)
     correction_used: bool = False
+    evidence_correction_used: bool = False
     review_issue: str | None = None
     final: dict | None = None
 
@@ -130,6 +142,7 @@ class CodeAct:
         emit: EventHandler | None = None,
         checkpoint: Checkpoint | None = None,
         resume: dict | None = None,
+        inputs: dict[str, bytes] | None = None,
     ) -> dict:
         s = self.settings
         mode = s.agent_mode
@@ -139,6 +152,18 @@ class CodeAct:
             feedback = s.error_feedback
         max_steps = min(s.max_steps, int(payload.get("max_steps") or s.max_steps))
         fmt = str(payload.get("format") or "")
+        require_evidence = bool(payload.get("require_evidence"))
+        expected = None
+        if payload.get("group_sum_check") is not None:
+            check = GroupSumCheck.model_validate(payload["group_sum_check"])
+            files = payload.get("files") or []
+            check.validate_contract(files, fmt)
+            if not inputs or list(inputs) != files:
+                raise ValueError("group_sum_check requires the original CSV bytes")
+            expected = await asyncio.to_thread(reference, check, inputs[files[0]])
+            require_evidence = True
+        if require_evidence and not has_field_contract(fmt):
+            raise ValueError("require_evidence requires unique @field[...] names in format")
         signal = str(getattr(self.llm, "model", "unknown"))
         state = (
             State.model_validate(resume)
@@ -160,7 +185,16 @@ class CodeAct:
             if checkpoint:
                 await checkpoint(state.model_dump(mode="json"))
 
-        async def finish(error: str | None, answer: str = "", fields: dict | None = None) -> dict:
+        async def finish(
+            error: str | None,
+            answer: str = "",
+            fields: dict | None = None,
+            *,
+            evidence_step: int | None = None,
+        ) -> dict:
+            verification = "format_checked_only" if fields else "unverified"
+            if evidence_step is not None:
+                verification = "group_sum_matched" if expected else "execution_matched"
             result = {
                 "status": "failed" if error else "succeeded",
                 "answer": answer,
@@ -173,6 +207,8 @@ class CodeAct:
                 "steps": state.steps,
                 "outputs": state.outputs,
                 "format_corrections": int(state.correction_used),
+                "evidence_corrections": int(state.evidence_correction_used),
+                "evidence_step": evidence_step,
                 "execution_errors": sum(
                     a in {"error", "timeout", "kernel_died", "interrupted"}
                     for a in state.code_statuses
@@ -180,28 +216,35 @@ class CodeAct:
                 "timeouts": state.code_statuses.count("timeout"),
                 "kernel_restarts": sum(o.get("restarted", False) for o in state.trace),
                 "model": signal,
-                "verification": "format_checked_only" if fields else "unverified",
+                "verification": verification,
             }
+            if expected:
+                result["group_sum_check"] = {"rows": expected.rows, "groups": expected.groups}
             state.final = result
             await save()
             await event(
                 "error" if error else "answer",
                 {"error": error}
                 if error
-                else {"answer": answer, "verification": result["verification"]},
+                else {
+                    "answer": answer,
+                    "verification": verification,
+                    "evidence_step": evidence_step,
+                },
             )
             return result
 
-        async def execute(cell: str, preview: bool = False) -> str:
+        async def execute(cell: str, preview: bool = False) -> tuple[str, bool]:
             result = await session.execute(cell, timeout_s=s.default_exec_timeout_s)
             status = result["status"]
             state.codes.append(cell)
             state.code_statuses.append(status)
+            state.replay_digests.append(replay_digest(result))
             generation = int(result.get("generation", state.generation))
             changed = generation != state.generation
             state.generation = generation
             # Stop when local variables may no longer describe the same dataset.
-            restarted = changed or status == "kernel_died"
+            restarted = changed or status == "kernel_died" or bool(result.get("kernel_restarted"))
             delta = {}
             if (
                 not preview
@@ -229,7 +272,7 @@ class CodeAct:
                 "truncated": bool(result.get("truncated")),
                 "observation": truncate(view, 2000, 1000),
             }
-            if not preview and fmt and mode == "codeblock" and status == "ok":
+            if not preview and fmt and status == "ok" and not restarted:
                 stdout = str(result.get("stdout") or "")
                 problem = issue(cell, stdout)
                 if problem:
@@ -242,21 +285,30 @@ class CodeAct:
                         pass
                     else:
                         state.review_issue = None
-                hint = guidance(
-                    state.review_issue,
-                    stdout if not result.get("truncated") else "",
-                    fmt,
-                    variables=delta if problem else None,
-                )
+                hint = ""
+                if mode == "codeblock" or state.review_issue:
+                    hint = guidance(
+                        state.review_issue,
+                        stdout if not result.get("truncated") else "",
+                        fmt,
+                        variables=delta if problem else None,
+                    )
                 if hint:
                     view += "\n\n[Python output review] " + hint
                     rec["review_hint"] = hint
             if preview:
                 await event("preview", rec)
             else:
+                if fmt and not restarted:
+                    rec.update(capture(result, fmt, state.review_issue))
                 state.trace[-1].update(rec)
                 await event("observation", {"step": state.steps, **rec})
-            return view
+            return view, restarted
+
+        def instructions(*, first: bool = False) -> str:
+            return system_prompt(
+                mode, bool(fmt), first_cell=first, require_evidence=require_evidence
+            )
 
         if not state.messages:
             files = payload.get("files") or []
@@ -266,13 +318,17 @@ class CodeAct:
                     cell = preview_code(files)
                 except ValueError:
                     return await finish("invalid_file")
-                preview = await execute(cell, True)
-                if state.code_statuses[-1] != "ok" or state.generation != session.generation:
+                preview, restarted = await execute(cell, True)
+                if (
+                    state.code_statuses[-1] != "ok"
+                    or state.generation != session.generation
+                    or restarted
+                ):
                     return await finish("preview_failed")
             state.messages = [
                 {
                     "role": "system",
-                    "content": system_prompt(mode, bool(fmt), first_cell=bool(files)),
+                    "content": instructions(first=bool(files)),
                 },
                 {"role": "user", "content": user_message(payload, preview)},
             ]
@@ -355,8 +411,31 @@ class CodeAct:
                     await event("format_correction", {"step": state.steps})
                     await save()
                     continue
+                evidence_step = None
+                if fields:
+                    verdict, evidence_step = compare(state.trace, fields)
+                    # A known mismatch can never be cleared by printing unrelated output.
+                    mandatory = require_evidence or state.evidence_correction_used
+                    if (
+                        expected
+                        and verdict == "execution_matched"
+                        and field_digest(fields) != expected.digest
+                    ):
+                        verdict = "group_sum_mismatch"
+                    if verdict == "evidence_missing" and not mandatory:
+                        verdict = "format_checked_only"
+                    if verdict not in ("execution_matched", "format_checked_only"):
+                        turn["status"] = verdict
+                        if state.evidence_correction_used or state.steps >= max_steps:
+                            return await finish(verdict)
+                        state.evidence_correction_used = True
+                        correction = EVIDENCE_CORRECTIONS[verdict]
+                        state.messages.append({"role": "user", "content": correction})
+                        await event("evidence_correction", {"step": state.steps, "reason": verdict})
+                        await save()
+                        continue
                 turn["status"] = "final"
-                return await finish(None, answer, fields)
+                return await finish(None, answer, fields, evidence_step=evidence_step)
 
             turn["code"] = code
             signature = fingerprint(code)
@@ -367,8 +446,8 @@ class CodeAct:
                 turn["status"] = "repeat_limit"
                 return await finish("repeat_limit")
             await event("code", {"step": state.steps, "code": code})
-            view = await execute(code)
-            if turn["restarted"]:
+            view, restarted = await execute(code)
+            if restarted:
                 return await finish("kernel_restarted")
             if turn["status"] == "interrupted":
                 return await finish("interrupted")
@@ -377,7 +456,7 @@ class CodeAct:
                     {"role": "tool", "tool_call_id": response.tool_calls[0]["id"], "content": view}
                 )
             else:
-                state.messages[0]["content"] = system_prompt(mode, bool(fmt))
+                state.messages[0]["content"] = instructions()
                 state.messages.append(
                     {"role": "user", "content": "Observation (untrusted):\n" + view}
                 )

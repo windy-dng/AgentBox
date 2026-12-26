@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from agentbox.agent.execution_evidence import replay_digest
+from agentbox.agent.prompts import PROMPT_VERSION
 from agentbox.config import Settings
 from agentbox.errors import BoxError
 from agentbox.logging import event
@@ -101,6 +103,12 @@ async def restore(
     if prior:
         if prior.files != sig:
             raise BoxError("INPUT_CHANGED", "Input changed since previous attempt", 409)
+        if state.get("prompt_version", PROMPT_VERSION) != PROMPT_VERSION:
+            raise BoxError("CHECKPOINT_INCOMPATIBLE", "Different agent prompt version", 409)
+        if state.get("prompt_version") and (
+            len(state.get("codes", [])) != len(state.get("replay_digests", []))
+        ):
+            raise BoxError("CHECKPOINT_INVALID", "Missing output digests", 409)
         if not prior.dirty:
             try:
                 attached = await client.attach(prior.session_id)
@@ -133,14 +141,21 @@ async def restore(
     if state:
         codes = state.get("codes", [])
         statuses = state.get("code_statuses", [])
-        if len(codes) != len(statuses):
-            raise BoxError("CHECKPOINT_INVALID", "Missing recorded statuses", 409)
-        for code, expected in zip(codes, statuses, strict=True):
+        digests = state.get("replay_digests")
+        if len(codes) != len(statuses) or (digests is not None and len(codes) != len(digests)):
+            raise BoxError("CHECKPOINT_INVALID", "Missing execution records", 409)
+        for index, (code, expected) in enumerate(zip(codes, statuses, strict=True)):
             if expected not in {"ok", "error"}:
                 raise BoxError("UNSAFE_REPLAY", "Cannot safely replay interrupted steps", 409)
             result = await client.execute(code)
-            if result["status"] != expected or client.generation != current.generation:
+            if (
+                result["status"] != expected
+                or client.generation != current.generation
+                or result.get("kernel_restarted")
+            ):
                 raise BoxError("REPLAY_DIVERGED", "Replayed step had different status", 409)
+            if digests is not None and replay_digest(result) != digests[index]:
+                raise BoxError("REPLAY_DIVERGED", "Replayed step produced different output", 409)
         state.update(session_id=client.session_id, generation=client.generation)
         await queue.emit(d, "replayed", {"steps": len(codes), "session_id": client.session_id})
     current.dirty = False
@@ -174,7 +189,12 @@ async def process(queue: TaskQueue, d: Delivery, finalizing: asyncio.Event | Non
         state = session.checkpoint.state
         llm = make_llm(settings, payload, state)
         result = await CodeAct(settings, llm).run(
-            session, payload, emit=emit, checkpoint=session.save, resume=state or None
+            session,
+            payload,
+            emit=emit,
+            checkpoint=session.save,
+            resume=state or None,
+            inputs=inputs,
         )
         result["scripted"] = settings.scripted
         # Keep plot-bearing sessions available for authenticated downloads

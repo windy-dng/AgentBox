@@ -13,6 +13,7 @@ FACTORS = {
     "context_strategy",
     "error_feedback",
     "repeat_limit",
+    "require_evidence",
     "max_steps",
     "llm_model",
 }

@@ -186,6 +186,48 @@ def test_restore_and_exec_fence(dirty: bool, gen: int, missing: bool, expected: 
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(
+    "change", ["none", "same_status_different_output", "missing_digest", "old_version"]
+)
+def test_replay_checks_execution_output_before_resuming(change: str) -> None:
+    from agentbox.agent.execution_evidence import replay_digest
+    from agentbox.agent.prompts import PROMPT_VERSION
+
+    async def run() -> None:
+        recorded = {"status": "ok"}
+        if change == "same_status_different_output":
+            recorded["stdout"] = "@gap[9]"
+        state = {
+            "prompt_version": "earlier-version" if change == "old_version" else PROMPT_VERSION,
+            "codes": ["first"],
+            "code_statuses": ["ok"],
+            "replay_digests": [] if change == "missing_digest" else [replay_digest(recorded)],
+        }
+        cp = Checkpoint(state=state, session_id="old", generation=1, dirty=True)
+        q = MemoryLog(cp)
+        d = Delivery("task", "stream", "0", "consumer", 2, {})
+        client = Recorder()
+        if change == "none":
+            session = await restore(q, d, client, {})
+            assert session.session_id == "new" and not (await q.load(d)).dirty
+        else:
+            with pytest.raises(BoxError) as exc:
+                await restore(q, d, client, {})
+            assert (
+                exc.value.code
+                == {
+                    "same_status_different_output": "REPLAY_DIVERGED",
+                    "missing_digest": "CHECKPOINT_INVALID",
+                    "old_version": "CHECKPOINT_INCOMPATIBLE",
+                }[change]
+            )
+            assert (await q.load(d)).dirty
+            if change in ("missing_digest", "old_version"):
+                assert not client.calls
+
+    asyncio.run(run())
+
+
 async def simulated_queue(redis: Any) -> None:
     cfg = Settings(
         namespace="unit", rate_limit_burst=1, rate_limit_rps=0.001, admission_enabled=True

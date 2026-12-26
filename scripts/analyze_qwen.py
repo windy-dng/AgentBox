@@ -12,9 +12,10 @@ from local_model import ROOT, local_model
 from run_dabench import SANDBOX, configuration, explain, matrix
 
 from agentbox.agent.codeact import CodeAct
-from agentbox.analyze import prepare
+from agentbox.analyze import add_check_options, analysis_job, input_report, prepare, public_answer
 from agentbox.api.schemas import Job
 from agentbox.config import Settings
+from agentbox.errors import BoxError
 from agentbox.eval.embedded import LocalSession
 from agentbox.runtime.session_manager import SessionManager
 
@@ -30,22 +31,11 @@ async def analyze(job: Job, inputs: dict[str, bytes], cfg: Settings) -> dict:
             await box.create_session()
             for name, content in inputs.items():
                 await box.upload("data/" + name, content)
-            raw = await CodeAct(cfg, model).run(box, job.model_dump(exclude_none=True))
-            public = {
-                k: raw[k]
-                for k in (
-                    "answer",
-                    "verification",
-                    "error",
-                    "status",
-                    "steps",
-                    "execution_errors",
-                    "usage",
-                    "usage_complete",
-                )
-            }
+            raw = await CodeAct(cfg, model).run(
+                box, job.model_dump(exclude_none=True), inputs=inputs
+            )
             return dict(
-                **public,
+                **public_answer(raw),
                 model=identity["model"],
                 code_runs=sum("observation" in turn for turn in raw["trace"]),
             )
@@ -59,26 +49,20 @@ def main() -> int:
     parser.add_argument("--files", nargs="+", required=True)
     parser.add_argument("--question", required=True)
     parser.add_argument("--format")
+    add_check_options(parser)
     parser.add_argument("--run-local", action="store_true")
     args = parser.parse_args()
     try:
         variant = matrix(ROOT / "docs/local_ablation.yml")[0]
         cfg = configuration(SANDBOX, "analysis_" + uuid4().hex, variant)
-        job = Job(question=args.question, files=args.files, format=args.format)
+        job = analysis_job(args)
         inputs = prepare(args.directory, job, cfg.max_file_bytes)
         if not args.run_local:
-            print(
-                json.dumps(
-                    dict(
-                        mode="input_check_only",
-                        model_calls=0,
-                        files=len(inputs),
-                        bytes=sum(map(len, inputs.values())),
-                    )
-                )
-            )
+            print(json.dumps(input_report(job, inputs)))
             return 0
         result = asyncio.run(analyze(job, inputs, cfg))
+    except BoxError as exc:
+        parser.error(f"{exc.code} - {exc.message}")
     except Exception as exc:
         parser.error(explain(exc))
     print(json.dumps(result, ensure_ascii=False))

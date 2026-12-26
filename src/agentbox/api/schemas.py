@@ -1,6 +1,9 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+
+from agentbox.agent.execution_evidence import has_field_contract
+from agentbox.agent.group_sums import GroupSumCheck
 
 
 class Strict(BaseModel):
@@ -23,10 +26,23 @@ class Job(Strict):
     files: list[str] = Field(default_factory=list, max_length=32)
     constraints: str | None = Field(None, max_length=16384)
     format: str | None = Field(None, max_length=16384)
+    require_evidence: StrictBool | None = None
+    group_sum_check: GroupSumCheck | None = None
     model: str | None = Field(None, max_length=128)
     context_strategy: Literal["full", "truncate", "structured"] | None = None
     error_feedback: bool | None = None
     max_steps: int | None = Field(None, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def check_evidence_contract(self) -> "Job":
+        if self.group_sum_check is not None:
+            if self.format is None:
+                self.format = self.group_sum_check.answer_format
+            self.group_sum_check.validate_contract(self.files, self.format)
+            self.require_evidence = True
+        if self.require_evidence and not has_field_contract(self.format or ""):
+            raise ValueError("require_evidence requires unique @field[...] names in format")
+        return self
 
 
 class Task(Strict):

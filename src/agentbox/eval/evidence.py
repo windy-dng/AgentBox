@@ -9,6 +9,9 @@ import json
 import math
 from pathlib import Path
 
+from agentbox.agent.answer import validated_answer
+from agentbox.agent.execution_evidence import compare
+
 from .scorer import score, summary
 
 
@@ -39,6 +42,56 @@ def read_metadata(folder: Path, split: dict) -> dict:
     ):
         raise ValueError("Invalid frozen configuration, split or run directory")
     return meta
+
+
+def _check_execution_evidence(row: dict, trace: dict, task: dict, strict: bool) -> None:
+    """Cross-check v1.3 answer claims without requiring full stdout in the public trace."""
+    events, steps = trace["events"], trace["steps"]
+    corrections = [e["data"] for e in events if e["type"] == "evidence_correction"]
+    if len(corrections) > 1 or row.get("evidence_corrections") != len(corrections):
+        raise ValueError("Inconsistent evidence correction count")
+    for event in corrections:
+        number = event["step"]
+        if not (1 <= number <= len(steps)) or steps[number - 1]["status"] != event["reason"]:
+            raise ValueError("Mismatched evidence correction")
+    if row["status"] != "succeeded":
+        if (
+            row.get("verification") != "unverified"
+            or row.get("evidence_step") is not None
+            or row.get("answer")
+            or row.get("answers")
+        ):
+            raise ValueError("Evidence claimed on failed task")
+        return
+    fields = validated_answer(row["answer"], task["format"])
+    if row.get("answers") != fields:
+        raise ValueError("Parsed fields differ from answer")
+    terminal = events[-1]["data"]
+    verdict, number = compare(steps, fields)
+    if verdict == "evidence_missing" and not strict and not corrections:
+        verdict = "format_checked_only" if fields else "unverified"
+    if verdict not in ("execution_matched", "format_checked_only", "unverified"):
+        raise ValueError("Answer did not match execution evidence")
+    if any(
+        d.get("verification") != verdict or d.get("evidence_step") != number
+        for d in (row, terminal)
+    ):
+        raise ValueError("Contradictory evidence claim")
+    if number is not None:
+        recorded = [e["data"] for e in events if e["type"] == "observation"]
+        if (
+            not recorded
+            or number < 1
+            or number > len(steps)
+            or recorded[-1]["step"] != number
+            or recorded[-1].get("stdout_fields_sha256")
+            != steps[number - 1].get("stdout_fields_sha256")
+            or recorded[-1].get("status") != "ok"
+            or recorded[-1].get("truncated")
+            or recorded[-1].get("restarted")
+            or recorded[-1].get("review_issue")
+        ):
+            raise ValueError("Execution evidence missing from observation")
 
 
 def verified_rows(
@@ -113,6 +166,8 @@ def verified_rows(
         kind = "answer" if passed else "error"
         if terminal["type"] != kind or row[kind] != terminal["data"][kind]:
             raise ValueError(f"Final event mismatch for question {i}")
+        if "require_evidence" in cfg and cfg.get("protocol") != "single_pass":
+            _check_execution_evidence(row, trace, task, cfg["require_evidence"])
         checks = score(row["answer"] if passed else "", labels[i])
         if any(row.get(k) != v for k, v in checks.items()):
             raise ValueError(f"Score mismatch for question {i}")

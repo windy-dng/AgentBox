@@ -199,6 +199,52 @@ def test_dry_plan_and_variant(evidence, monkeypatch, tmp_path):
         asyncio.run(runner.run(args))
 
 
+@pytest.mark.parametrize(
+    "alter", ["unchanged", "label", "digest", "reorder", "truncated", "counter"]
+)
+def test_execution_proof_is_bound_to_observation_and_answer(alter):
+    from agentbox.agent.execution_evidence import field_digest
+    from agentbox.eval.evidence import _check_execution_evidence
+
+    observation = {
+        "step": 1,
+        "status": "ok",
+        "stdout_fields_sha256": field_digest({"n": "10"}),
+        "observation": "shortened",
+        "truncated": False,
+    }
+    row = {
+        "status": "succeeded",
+        "verification": "execution_matched",
+        "answer": "@n[10]",
+        "evidence_step": 1,
+        "answers": {"n": "10"},
+        "evidence_corrections": 0,
+    }
+    trace = {
+        "steps": [observation, {"status": "final", "step": 2}],
+        "events": [
+            {"type": "observation", "data": observation.copy()},
+            {"type": "answer", "data": row.copy()},
+        ],
+    }
+    if alter == "unchanged":
+        _check_execution_evidence(row, trace, {"format": "@n[integer]"}, True)
+        return
+    if alter == "label":
+        row["verification"] = "format_checked_only"
+    if alter == "digest":
+        observation["stdout_fields_sha256"] = field_digest({"n": "11"})
+    if alter == "reorder":
+        trace["events"][0]["data"]["step"] = 2
+    if alter == "truncated":
+        trace["events"][0]["data"]["truncated"] = True
+    if alter == "counter":
+        row["evidence_corrections"] = 1
+    with pytest.raises(ValueError):
+        _check_execution_evidence(row, trace, {"format": "@n[integer]"}, True)
+
+
 def test_interrupted_runner_resumes_after_last_committed_question(evidence, monkeypatch, tmp_path):
     """Run the real loop with in-memory transports and exclusively synthetic questions."""
     from types import SimpleNamespace

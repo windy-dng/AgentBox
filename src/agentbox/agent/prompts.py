@@ -5,7 +5,21 @@ from pathlib import PureWindowsPath
 
 from .review import ANALYSIS_GUIDE
 
-PROMPT_VERSION = "agentbox-codeact-v1.2"
+PROMPT_VERSION = "agentbox-codeact-v1.3"
+EVIDENCE_CORRECTIONS = {
+    "evidence_mismatch": (
+        "最终答案与最近一次 Python 输出不一致。逐字段照录最近输出，"
+        "若需修改数值，先重新计算并打印全部字段。"
+    ),
+    "evidence_missing": (
+        "缺少完整的执行依据。请重新执行 Python，在同一次成功执行中"
+        "只打印全部 @字段[值]，不要混入其他文字。"
+    ),
+    "group_sum_mismatch": (
+        "分组求和的独立复算未通过。请重新读取原始文件的全部记录，"
+        "检查分组列、求和列和排序方向，重新计算前两名总额及差额并打印全部字段。"
+    ),
+}
 EXECUTE_TOOL = {
     "type": "function",
     "function": {
@@ -22,7 +36,12 @@ EXECUTE_TOOL = {
 
 
 def system_prompt(
-    mode: str, closed_form: bool, *, first_cell: bool = False, version: str = PROMPT_VERSION
+    mode: str,
+    closed_form: bool,
+    *,
+    first_cell: bool = False,
+    version: str = PROMPT_VERSION,
+    require_evidence: bool = False,
 ) -> str:
     base = (
         "你是数据分析助手。每轮仅执行一段 Python 或提交最终答案。"
@@ -33,8 +52,14 @@ def system_prompt(
         "不要假设字段名。检查单位、空值与样本范围，先计算再下结论。"
         "输出只需要关键统计量和证据，报错时调整方法，不要重复同一动作。"
     )
-    if version == PROMPT_VERSION and mode == "codeblock" and closed_form:
+    if version in (PROMPT_VERSION, "agentbox-codeact-v1.2") and mode == "codeblock" and closed_form:
         base += ANALYSIS_GUIDE
+    if require_evidence:
+        base += (
+            "必须先执行 Python。在最后一段成功的代码中，用 print 一次给出全部 @字段[值]，"
+            "不要在标准输出中混入日志或解释。最终答案须逐字段照录该次输出，保留原精度。"
+            "需要修改值时先重新计算并打印完整结果。"
+        )
     if first_cell and mode == "codeblock" and closed_form:
         return base + (
             "现在仅生成第一段分析代码。读取文件的全部数据并 print 计算值，字段名和精度遵循题面 format。"
@@ -57,6 +82,11 @@ def user_message(payload: dict, preview: str) -> str:
             "question": payload["question"],
             "constraints": payload.get("constraints"),
             "format": payload.get("format"),
+            **(
+                {"group_sum_check": payload["group_sum_check"]}
+                if payload.get("group_sum_check")
+                else {}
+            ),
             "file_preview_untrusted": preview,
         },
         ensure_ascii=False,

@@ -103,6 +103,16 @@ def test_first_action_has_no_guess_and_next_turn_has_format():
     assert "FINAL ANSWER:" in model.calls[1]["messages"][0]["content"]
 
 
+def test_evidence_matrix_uses_only_tune_and_changes_one_option(evidence, monkeypatch):
+    _, split, _, _, data = evidence
+    monkeypatch.setattr(launcher, "DATA", data)
+    spec, _ = launcher.plan("evidence")
+    assert spec["ids"] == split["tune"] and spec["split"] == "tune"
+    first, second = spec["groups"]
+    assert first["require_evidence"] is False and second["require_evidence"] is True
+    assert first | {"require_evidence": True} == second
+
+
 @pytest.mark.parametrize(
     "replies,error",
     [
