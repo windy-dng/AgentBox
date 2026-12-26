@@ -163,6 +163,10 @@ def run_group(folder, name, marker, env):
         "pytest",
         "-p",
         "no:cacheprovider",
+        # Autoload is disabled for this child. Load only the declared async
+        # plugin so pytest understands the project's fixture-loop setting.
+        "-p",
+        "pytest_asyncio.plugin",
         "-q",
         "-rs",
         "--tb=short",
