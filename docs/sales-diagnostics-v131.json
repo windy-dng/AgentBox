@@ -1,0 +1,334 @@
+{
+  "fixture_sha256": "ab5d735b76844287adf06a1a4f981af50605c136c0b0881930a5ce50a21dccc7",
+  "prompt_version": "agentbox-codeact-v1.3.1",
+  "source": {
+    "agent_sha256": "8082824cc80b9767a9206d98d9032ce9fb0fa865141ef49945ba918861d33c39",
+    "eval_sha256": "e2b2ec142ab6d5244a621c2d11acfe5e26be6bfc4fb07083b62193b570ec8f5c",
+    "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+  },
+  "complete": true,
+  "cases": [
+    {
+      "scenario": "normal",
+      "passed": true,
+      "execution_errors": 0,
+      "error": null,
+      "verification": "group_sum_matched",
+      "evidence_step": 1,
+      "corrections": 0,
+      "fields": {
+        "region": "East",
+        "first": "52",
+        "second": "43",
+        "gap": "9"
+      },
+      "injected": 0,
+      "model_calls": 2,
+      "steps": [
+        {
+          "source": "local_qwen",
+          "messages_before": 2,
+          "provider_usage": {
+            "prompt_tokens": 641,
+            "completion_tokens": 180
+          },
+          "status": "ok",
+          "has_output_fields": true
+        },
+        {
+          "source": "local_qwen",
+          "messages_before": 4,
+          "provider_usage": {
+            "prompt_tokens": 1028,
+            "completion_tokens": 27
+          },
+          "status": "final",
+          "has_output_fields": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "step": 0,
+          "messages": 2,
+          "codes": 1,
+          "statuses": [
+            "ok"
+          ],
+          "digests": 1,
+          "variables": 0,
+          "evidence_retry": false,
+          "usage_complete": true,
+          "finished": false
+        },
+        {
+          "step": 1,
+          "messages": 4,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 7,
+          "evidence_retry": false,
+          "usage_complete": true,
+          "finished": false
+        },
+        {
+          "step": 2,
+          "messages": 5,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 7,
+          "evidence_retry": false,
+          "usage_complete": true,
+          "finished": true
+        }
+      ]
+    },
+    {
+      "scenario": "copy_error",
+      "passed": true,
+      "execution_errors": 0,
+      "error": null,
+      "verification": "group_sum_matched",
+      "evidence_step": 1,
+      "corrections": 1,
+      "fields": {
+        "region": "East",
+        "first": "52",
+        "second": "43",
+        "gap": "9"
+      },
+      "injected": 2,
+      "model_calls": 1,
+      "steps": [
+        {
+          "source": "injected",
+          "messages_before": 2,
+          "provider_usage": null,
+          "status": "ok",
+          "has_output_fields": true
+        },
+        {
+          "source": "injected",
+          "messages_before": 4,
+          "provider_usage": null,
+          "status": "evidence_mismatch",
+          "has_output_fields": false
+        },
+        {
+          "source": "local_qwen",
+          "messages_before": 6,
+          "provider_usage": {
+            "prompt_tokens": 921,
+            "completion_tokens": 27
+          },
+          "status": "final",
+          "has_output_fields": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "step": 0,
+          "messages": 2,
+          "codes": 1,
+          "statuses": [
+            "ok"
+          ],
+          "digests": 1,
+          "variables": 0,
+          "evidence_retry": false,
+          "usage_complete": true,
+          "finished": false
+        },
+        {
+          "step": 1,
+          "messages": 4,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 3,
+          "evidence_retry": false,
+          "usage_complete": false,
+          "finished": false
+        },
+        {
+          "step": 2,
+          "messages": 6,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 3,
+          "evidence_retry": true,
+          "usage_complete": false,
+          "finished": false
+        },
+        {
+          "step": 3,
+          "messages": 7,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 3,
+          "evidence_retry": true,
+          "usage_complete": false,
+          "finished": true
+        }
+      ]
+    },
+    {
+      "scenario": "calculation_error",
+      "passed": true,
+      "execution_errors": 0,
+      "error": null,
+      "verification": "group_sum_matched",
+      "evidence_step": 3,
+      "corrections": 1,
+      "fields": {
+        "region": "East",
+        "first": "52",
+        "second": "43",
+        "gap": "9"
+      },
+      "injected": 2,
+      "model_calls": 2,
+      "steps": [
+        {
+          "source": "injected",
+          "messages_before": 2,
+          "provider_usage": null,
+          "status": "ok",
+          "has_output_fields": true
+        },
+        {
+          "source": "injected",
+          "messages_before": 4,
+          "provider_usage": null,
+          "status": "group_sum_mismatch",
+          "has_output_fields": false
+        },
+        {
+          "source": "local_qwen",
+          "messages_before": 6,
+          "provider_usage": {
+            "prompt_tokens": 968,
+            "completion_tokens": 93
+          },
+          "status": "ok",
+          "has_output_fields": true
+        },
+        {
+          "source": "local_qwen",
+          "messages_before": 8,
+          "provider_usage": {
+            "prompt_tokens": 1159,
+            "completion_tokens": 27
+          },
+          "status": "final",
+          "has_output_fields": false
+        }
+      ],
+      "checkpoints": [
+        {
+          "step": 0,
+          "messages": 2,
+          "codes": 1,
+          "statuses": [
+            "ok"
+          ],
+          "digests": 1,
+          "variables": 0,
+          "evidence_retry": false,
+          "usage_complete": true,
+          "finished": false
+        },
+        {
+          "step": 1,
+          "messages": 4,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 3,
+          "evidence_retry": false,
+          "usage_complete": false,
+          "finished": false
+        },
+        {
+          "step": 2,
+          "messages": 6,
+          "codes": 2,
+          "statuses": [
+            "ok",
+            "ok"
+          ],
+          "digests": 2,
+          "variables": 3,
+          "evidence_retry": true,
+          "usage_complete": false,
+          "finished": false
+        },
+        {
+          "step": 3,
+          "messages": 8,
+          "codes": 3,
+          "statuses": [
+            "ok",
+            "ok",
+            "ok"
+          ],
+          "digests": 3,
+          "variables": 3,
+          "evidence_retry": true,
+          "usage_complete": false,
+          "finished": false
+        },
+        {
+          "step": 4,
+          "messages": 9,
+          "codes": 3,
+          "statuses": [
+            "ok",
+            "ok",
+            "ok"
+          ],
+          "digests": 3,
+          "variables": 3,
+          "evidence_retry": true,
+          "usage_complete": false,
+          "finished": true
+        }
+      ]
+    }
+  ],
+  "image": "sha256:d0af4be642b87217c6c086d969e06395034a8e864b2b58e4ac839e096afcdc1d",
+  "model": {
+    "provider": "ollama",
+    "version": "0.40.15",
+    "model": "qwen2.5-coder:7b",
+    "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "quantization": "Q4_K_M",
+    "options": {
+      "temperature": 0,
+      "seed": 20261213,
+      "num_ctx": 8192,
+      "num_predict": 1536
+    }
+  }
+}

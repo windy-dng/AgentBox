@@ -9,14 +9,15 @@
 |10|10|9|字段照录无误。只有开启分组复算才能发现 `group_sum_mismatch`，需要重新计算。|
 |未打印完整字段|9|未知|默认可标记 `format_checked_only`。开启强制核对时，需要重新打印全部字段。|
 
-表格说明程序会走到哪一条分支。打开[本机实测的逐轮回放](sales-replay.md)可核对三个场景各走了几轮、哪一步触发了纠正。输出一致不能证明计算方法、筛选范围或问题理解正确。
+表格说明程序会走到哪一条分支。[初版失败](sales-replay.md)与[新版回放](sales-replay-v131.md)分别记录三个场景各走了几轮、哪一步触发了纠正。输出一致不能证明计算方法、筛选范围或问题理解正确。详见[两次诊断的结果](repair-notes.md)。
 
 ## 运行演示
 
-第一条命令用 Python 标准库核对已保存的回放，第二条在项目环境中检查示例文件，第三条使用本机已有的 Qwen、Ollama 和 Docker 重新推理。运行条件见[本机说明](run.md)。
+前两条命令用 Python 标准库核对已保存的回放。第三条在项目环境中检查示例文件，最后一条使用本机已有的 Qwen、Ollama 和 Docker 重新推理。运行条件见[本机说明](run.md)。
 
 ```powershell
 python examples/replay_sales.py
+python examples/replay_sales.py --retest
 python scripts/sales_diagnostics.py
 python scripts/sales_diagnostics.py --run-local
 ```
@@ -75,21 +76,22 @@ python scripts/sales_diagnostics.py --run-local
 
 ## 按执行顺序读源码
 
-下列行号对应提示版本 v1.3 的 [codeact.py](../src/agentbox/agent/codeact.py)。旧版 v1.2 的第 285 行模型调用已移动到这里的第 341 行。
+下列行号对应提示版本 v1.3.1 的 [codeact.py](../src/agentbox/agent/codeact.py)。模型调用在旧版 v1.2 的第 285 行、v1.3 的第 341 行，当前位于第 357 行。
 
 |位置|输入和状态变化|
 |---|---|
-|[43 行](../src/agentbox/agent/codeact.py#L43)|`State` 新增 `replay_digests` 和 `evidence_correction_used`。前者与已执行的每段代码一一对应，后者记录是否已经给过依据纠正机会。|
-|[153–164 行](../src/agentbox/agent/codeact.py#L153)|开启分组复算时读取原始字节。参考值的摘要只留在服务端局部变量中。|
-|[321–341 行](../src/agentbox/agent/codeact.py#L321)|先预览，再构造两条模型消息。预览也有重放摘要，但不会成为最终答案的依据。|
-|[341–356 行](../src/agentbox/agent/codeact.py#L341)|模型返回 `response` 后，编排程序更新用量、轮数和轨迹，然后解析代码或答案。|
-|[449 行](../src/agentbox/agent/codeact.py#L449) → [237–306 行](../src/agentbox/agent/codeact.py#L237)|在沙箱执行代码，保存重放摘要，用完整标准输出生成字段摘要。此后才把执行反馈加入对话。|
-|[401–438 行](../src/agentbox/agent/codeact.py#L401)|先验格式，再核对执行输出，最后按配置核对原表。触发纠正时记录原因、追加一条消息、保存检查点并继续循环。|
-|[188 行](../src/agentbox/agent/codeact.py#L188)|`finish` 返回核对标记、作为依据的模型轮次和纠正次数。回看 `trace` 可区分代码执行、格式问题和依据问题。|
+|[44 行](../src/agentbox/agent/codeact.py#L44)|`State` 的 `replay_digests` 与已执行的每段代码一一对应。`evidence_correction_used` 记录是否已经给过依据纠正机会。|
+|[154–165 行](../src/agentbox/agent/codeact.py#L154)|开启分组复算时读取原始字节。参考值的整体摘要和逐字段摘要只留在编排程序的局部变量中。|
+|[329–357 行](../src/agentbox/agent/codeact.py#L329)|先预览，再构造两条模型消息。预览也有重放摘要，但不会成为最终答案的依据。|
+|[357–372 行](../src/agentbox/agent/codeact.py#L357)|模型返回 `response` 后，编排程序更新用量、轮数和轨迹，然后解析代码或答案。|
+|[467 行](../src/agentbox/agent/codeact.py#L467) → [240 行](../src/agentbox/agent/codeact.py#L240)|在沙箱执行代码，保存重放摘要，用完整标准输出生成字段摘要。此后才把执行反馈加入对话。|
+|[286 行](../src/agentbox/agent/codeact.py#L286)|可选的列名检查从变量摘要里寻找与 `KeyError` 中的键只差首尾空白的列名，将提示加入执行反馈。|
+|[417–456 行](../src/agentbox/agent/codeact.py#L417)|先验格式，再核对执行输出，最后按配置核对原表。触发纠正时记录原因、追加一条消息、保存检查点并继续循环。第 450 行将不一致的字段角色加入纠正消息，排除原始参考值。|
+|[189 行](../src/agentbox/agent/codeact.py#L189)|`finish` 返回核对标记、作为依据的模型轮次和纠正次数。回看 `trace` 可区分代码执行、格式问题和依据问题。|
 
 ### 怎么读每一轮的 State
 
-用[回放文件](sales-diagnostics.json)的 `copy_error` 记录对照。第 0 步是预览。初始化之后 `messages` 含系统要求和用户问题两条消息，`steps=0`。执行过预览，所以 `codes`、`code_statuses`、`replay_digests` 已各有 1 条。预览没有模型动作，也没有用于回答的字段摘要。
+用[回放文件](sales-diagnostics-v131.json)的 `copy_error` 记录对照。第 0 步是预览。初始化之后 `messages` 含系统要求和用户问题两条消息，`steps=0`。执行过预览，所以 `codes`、`code_statuses`、`replay_digests` 已各有 1 条。预览没有模型动作，也没有用于回答的字段摘要。
 
 1. 首个脚本动作返回 Python 代码。CodeAct 解析后把原回复记入 `messages`，代码在容器执行，反馈再作为一条用户消息追加。此时 `steps=1`，消息从 2 条变成 4 条。第一轮的 `trace` 记下完整字段的摘要。模型看到的是可截短的执行反馈。实际的 `df` 和 `totals` 变量一直留在该会话的 IPython 内核中，`var_summaries` 只保存摘要。
 2. 第二个脚本动作提交差额 10。字段名称齐全，所以格式检查通过。与刚才输出的 9 不一致，`trace` 的本轮状态设为 `evidence_mismatch`。程序将错误回答和纠正提示都加入 `messages`，条数从 4 变成 6。`evidence_correction_used` 改为真，`correction_used` 仍为假。本轮没有执行新的代码，`codes` 仍有 2 段。

@@ -1,0 +1,92 @@
+{
+  "source": {
+    "agent_sha256": "8082824cc80b9767a9206d98d9032ce9fb0fa865141ef49945ba918861d33c39",
+    "eval_sha256": "e2b2ec142ab6d5244a621c2d11acfe5e26be6bfc4fb07083b62193b570ec8f5c",
+    "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+  },
+  "fixture_sha256": "4a01cd8988eb305e3e2efda4334bc04deb273b3317feb2f5b9e4d8aa943545cf",
+  "complete": true,
+  "cases": [
+    {
+      "column_hints": false,
+      "injected_actions": 1,
+      "model_calls": 2,
+      "verified": true,
+      "failure": null,
+      "execution_errors_including_injected": 1,
+      "turn_statuses": [
+        "error",
+        "ok",
+        "final"
+      ],
+      "hints": [],
+      "fields": {
+        "region": "East",
+        "first": "52",
+        "second": "43",
+        "gap": "9"
+      },
+      "usage": [
+        {
+          "prompt_tokens": 867,
+          "completion_tokens": 94
+        },
+        {
+          "prompt_tokens": 1082,
+          "completion_tokens": 27
+        }
+      ]
+    },
+    {
+      "column_hints": true,
+      "injected_actions": 1,
+      "model_calls": 3,
+      "verified": true,
+      "failure": null,
+      "execution_errors_including_injected": 1,
+      "turn_statuses": [
+        "error",
+        "ok",
+        "ok",
+        "final"
+      ],
+      "hints": [
+        "whitespace"
+      ],
+      "fields": {
+        "region": "East",
+        "first": "52",
+        "second": "43",
+        "gap": "9"
+      },
+      "usage": [
+        {
+          "prompt_tokens": 937,
+          "completion_tokens": 11
+        },
+        {
+          "prompt_tokens": 984,
+          "completion_tokens": 77
+        },
+        {
+          "prompt_tokens": 1182,
+          "completion_tokens": 27
+        }
+      ]
+    }
+  ],
+  "image": "sha256:d0af4be642b87217c6c086d969e06395034a8e864b2b58e4ac839e096afcdc1d",
+  "model": {
+    "provider": "ollama",
+    "version": "0.40.15",
+    "model": "qwen2.5-coder:7b",
+    "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "quantization": "Q4_K_M",
+    "options": {
+      "temperature": 0,
+      "seed": 20261213,
+      "num_ctx": 8192,
+      "num_predict": 1536
+    }
+  }
+}

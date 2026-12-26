@@ -2,7 +2,7 @@
 
 AgentBox 让本地大模型通过编写和执行 Python 分析 CSV 与 Excel 文件。模型在同一个 IPython 会话中查看表结构、运行代码、根据报错修正，再提交答案。适用于本机受控数据，避免向公网开放或执行陌生人提供的代码。
 
-[逐轮回放](docs/sales-replay.md) · [运行示例](docs/run.md) · [答案核对与纠正](docs/answer-checks.md) · [实现与隔离边界](docs/architecture.md) · [七组消融实验](docs/experiments.md) · [故障恢复与压测](docs/local_acceptance.md)
+[两次纠错实测](docs/repair-notes.md) · [逐轮回放](docs/sales-replay-v131.md) · [运行示例](docs/run.md) · [答案核对与纠正](docs/answer-checks.md) · [实现与隔离边界](docs/architecture.md) · [七组消融实验](docs/experiments.md) · [故障恢复与压测](docs/local_acceptance.md)
 
 ## 一个可核对的例子
 
@@ -25,16 +25,23 @@ python scripts/analyze_qwen.py --directory examples --files sales.csv --question
 |`format_checked_only`|只有格式依据。可用 `--require-evidence` 禁止按此等级交付。|
 |`unverified`|开放式回答未作字段核对，或任务失败。先检查 `status`。|
 
-## 回答核对实验
+## v1.3.1 故障复测
 
-当前提示版本为 v1.3。只需 Python 标准库即可回看[销售表示例的每轮状态](docs/sales-replay.md)，复算[50 道调试题的同题对照](docs/evidence-study.md)。这两条命令无需 Docker、模型或网络。
+在销售表中人为注入一次计算错误，让代码和回答都给出差额 10。第一次实验中，模型重算后仍未通过独立复算，系统拒绝交付。修改后，纠正提示会指出未通过的字段并说明差额公式。相同样例中，模型重新执行，再次作答时通过复算。两次均未把参考数值传给模型。
+
+用 Python 标准库即可回看[初版失败](docs/sales-replay.md)、[复测通过](docs/sales-replay-v131.md)和[50 道调试题的同题对照](docs/evidence-study.md)。以下命令无需 Docker、模型或网络。
 
 ```bash
 python examples/replay_sales.py
+python examples/replay_sales.py --retest
 python examples/compare_evidence.py
 ```
 
-运行 `python scripts/sales_diagnostics.py` 可查看正常回答、抄错数字、算错数字三种演示的执行计划。故障场景混合了指定动作和真实推理，与基准评测分开统计。详见[执行记录与测试边界](docs/answer-checks.md)。
+运行 `python scripts/sales_diagnostics.py` 可查看正常回答、抄错数字、算错数字三种演示的执行计划。故障场景混合了指定动作和真实推理，与基准评测分开统计。另有可选的 `--column-hints` 用于排查列名两端的空白。详见[实测与局限](docs/repair-notes.md)。
+
+## v1.3 回答核对实验
+
+以下按提交 `2ac2e45` 的测量版本统计。后续 v1.3.1 只复测了针对性案例，没有把新版本的结果混入下表。
 
 |50 道调试题各跑一次|整题匹配公开标签|交付且字段与执行一致|只通过格式校验|失败|平均 token / 题|
 |---|---:|---:|---:|---:|---:|

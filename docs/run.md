@@ -12,6 +12,7 @@ python -m pytest -q -m "not docker and not redis and not security and not llm an
 python examples/summarize.py
 python examples/compare_evidence.py
 python examples/replay_sales.py
+python examples/replay_sales.py --retest
 ```
 
 离线测试不需要模型和 Docker。若 Windows 临时路径过长，可在测试命令末尾添加 `--basetemp .tmp/pytest-new`，使用未占用的短目录，先确保父目录存在。pytest 会清空指定目录，请勿指向已有数据。项目可选的历史诊断脚本 `audit_holdout.py` 另用 SciPy 和 scikit-learn。历史归档与复核脚本依赖原始轨迹，仓库仅提供去除题文和模型输出的[得分摘要](scores.json)。
@@ -40,6 +41,17 @@ python scripts/sales_diagnostics.py --run-local
 
 需要自行设置字段时，保留 `@字段[要求]`，每个字段名仅出现一次。详情见[输入限制、错误码与重试](answer-checks.md)。
 
+### 检查列名空格
+
+给分析命令加上 `--column-hints`，或在任务的 `payload` 中传入布尔值 `"column_hints": true`。只在结构化上下文、错误反馈开启且变量摘要可用时，针对特定标量 `KeyError` 提供建议。列名提示不会改写输入文件。默认关闭。
+
+```powershell
+python scripts/analyze_qwen.py --directory examples --files sales.csv --question "各地区销售额合计是多少？" --column-hints --run-local
+python scripts/column_diagnostics.py --run-local
+```
+
+第二条在内存副本上加入尾空格，再用同一个错误动作分别测试关闭和开启提示。读[实测对照与适用边界](repair-notes.md)。省略 `--run-local` 只查看计划。
+
 ## DABench 开发集
 
 数据来自 [InfiAgent DA-Agent](https://github.com/InfiAgent/InfiAgent/tree/main/examples/DA-Agent)，未随仓库分发。第一条命令会从上游下载公开数据。数据版本可能变化，实验前记录清单。种子 20261213 按题号划分调试集与留出集。
@@ -63,6 +75,8 @@ python examples/compare_evidence.py --batch 20261226T063558.071819Z
 ```
 
 把最后一行的示例批次名替换为本机执行日志里的批次名。该阶段固定使用全部 50 道调试题，每题各跑默认和强制核对两种设置。强制模式要求标准输出含完整字段，额外提供一段提示。每组使用独立会话，不启用分组求和规则。导出脚本先核对轨迹、输入、参考标签和同题配置，再把匿名计数和 Markdown 表格写到该批次目录。旧版留出成绩不会被此流程覆盖。无原始记录时，省略 `--batch` 即可离线复算[已发布的同题实验](evidence-study.md)。
+
+该批次使用 v1.3 代码（提交 `2ac2e45`）。当前 v1.3.1 可以离线核查既有结果。使用现有代码重新推理时应新建批次，不能把不同源码的轨迹混合续跑。旧版未完成的 Worker 检查点会触发 `CHECKPOINT_INCOMPATIBLE`。
 
 ## 故障恢复、轻量压测与 MCP
 

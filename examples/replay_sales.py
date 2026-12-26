@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import hashlib
 import io
@@ -105,6 +106,9 @@ def render(report: dict, fixture: bytes) -> str:
     if [c["scenario"] for c in report["cases"]] != list(CASES):
         raise ValueError("Expected all three scenarios")
     fields = expected(fixture)
+    retest = report["prompt_version"] == "agentbox-codeact-v1.3.1"
+    source = "sales-diagnostics-v131.json" if retest else "sales-diagnostics.json"
+    command = "python examples/replay_sales.py" + (" --retest" if retest else "")
     lines = [
         "# 销售表逐轮回放",
         "",
@@ -148,7 +152,7 @@ def render(report: dict, fixture: bytes) -> str:
         "故障场景的前两个动作是脚本指定的，后续回复来自本机模型。"
         "这三个案例用来理解控制流程，不能据此估计整体纠错率。",
         "",
-        "运行 `python examples/replay_sales.py` 可读取[保存的状态](sales-diagnostics.json)，"
+        f"运行 `{command}` 可读取[保存的状态]({source})，"
         "核对输入、调用次数、状态变化及最终字段并重新生成本页。回放不执行历史代码。"
         "详见[代码定位与核对边界](answer-checks.md)。",
         "",
@@ -157,7 +161,14 @@ def render(report: dict, fixture: bytes) -> str:
 
 
 def main() -> None:
-    report = json.loads((ROOT / "docs/sales-diagnostics.json").read_text("utf8"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retest", action="store_true", help="Show v1.3.1 after field-level hints")
+    args = parser.parse_args()
+    name = "sales-diagnostics-v131.json" if args.retest else "sales-diagnostics.json"
+    report = json.loads((ROOT / "docs" / name).read_text("utf8"))
+    version = "agentbox-codeact-v1.3.1" if args.retest else "agentbox-codeact-v1.3"
+    if report["prompt_version"] != version:
+        raise ValueError("Incorrect version for this replay")
     print(render(report, (ROOT / "examples/sales.csv").read_bytes()), end="")
 
 
