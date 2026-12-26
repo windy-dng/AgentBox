@@ -10,6 +10,8 @@
 python -m pip install -e ".[dev,mcp]"
 python -m pytest -q -m "not docker and not redis and not security and not llm and not mcp and not external"
 python examples/summarize.py
+python examples/compare_evidence.py
+python examples/replay_sales.py
 ```
 
 离线测试不需要模型和 Docker。若 Windows 临时路径过长，可在测试命令末尾添加 `--basetemp .tmp/pytest-new`，使用未占用的短目录，先确保父目录存在。pytest 会清空指定目录，请勿指向已有数据。项目可选的历史诊断脚本 `audit_holdout.py` 另用 SciPy 和 scikit-learn。历史归档与复核脚本依赖原始轨迹，仓库仅提供去除题文和模型输出的[得分摘要](scores.json)。
@@ -26,6 +28,18 @@ python scripts/analyze_qwen.py --directory examples --files sales.csv --question
 
 第一条分析命令只检查输入。第二条在容器内运行模型生成的代码，可能产生多轮推理。仅处理授权文件。Excel 默认读取首个工作表。分析结果应对照原始数据核验。
 
+### 指定核对条件
+
+第一条在沙箱执行和最终答案之间比对完整字段。第二条还会从原始文件独立计算各组总额。第三条运行包含两种故障注入的演示。三条命令均可去掉 `--run-local` 做离线预检。
+
+```powershell
+python scripts/analyze_qwen.py --directory examples --files sales.csv --question "按地区汇总，第一名比第二名多多少？" --format "@gap[差额，整数]" --require-evidence --run-local
+python scripts/analyze_qwen.py --directory examples --files sales.csv --question "按 region 汇总 amount，给出第一名地区、前两名总额与差额" --check-group-sums region amount --run-local
+python scripts/sales_diagnostics.py --run-local
+```
+
+需要自行设置字段时，保留 `@字段[要求]`，每个字段名仅出现一次。详情见[输入限制、错误码与重试](answer-checks.md)。
+
 ## DABench 开发集
 
 数据来自 [InfiAgent DA-Agent](https://github.com/InfiAgent/InfiAgent/tree/main/examples/DA-Agent)，未随仓库分发。第一条命令会从上游下载公开数据。数据版本可能变化，实验前记录清单。种子 20261213 按题号划分调试集与留出集。
@@ -39,6 +53,16 @@ python scripts/check_batch.py
 ```
 
 先检查小样本，再运行 50 题调试集和 207 题留出集。七组参数见 [local_ablation.yml](local_ablation.yml)。中断后使用相同阶段和参数，追加 `--resume 批次目录名`。请勿在源码、输入或评分配置变更后续写旧批次。每题输入、模型动作和执行轨迹可能包含敏感数据，保留在本机。
+
+### 比较是否强制要求执行依据
+
+```powershell
+python scripts/run_dabench.py --stage evidence
+python scripts/run_dabench.py --stage evidence --run-local
+python examples/compare_evidence.py --batch 20261226T063558.071819Z
+```
+
+把最后一行的示例批次名替换为本机执行日志里的批次名。该阶段固定使用全部 50 道调试题，每题各跑默认和强制核对两种设置。强制模式要求标准输出含完整字段，额外提供一段提示。每组使用独立会话，不启用分组求和规则。导出脚本先核对轨迹、输入、参考标签和同题配置，再把匿名计数和 Markdown 表格写到该批次目录。旧版留出成绩不会被此流程覆盖。无原始记录时，省略 `--batch` 即可离线复算[已发布的同题实验](evidence-study.md)。
 
 ## 故障恢复、轻量压测与 MCP
 

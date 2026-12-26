@@ -1,0 +1,7 @@
+# Code and fixture hashes must survive checkout on Windows as well as Linux.
+*.py text eol=lf
+*.csv text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.toml text eol=lf

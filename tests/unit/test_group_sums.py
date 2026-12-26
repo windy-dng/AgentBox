@@ -1,6 +1,9 @@
 """A trusted CSV oracle catches errors even when the model repeats its output faithfully."""
 
 import asyncio
+import csv
+import io
+import random
 from pathlib import Path
 
 import pytest
@@ -9,7 +12,7 @@ from test_agent import SequenceSession
 
 from agentbox.agent.codeact import CodeAct
 from agentbox.agent.execution_evidence import field_digest
-from agentbox.agent.group_sums import MAX_BYTES, GroupSumCheck, reference
+from agentbox.agent.group_sums import MAX_BYTES, MAX_ROWS, GroupSumCheck, reference
 from agentbox.agent.llm_client import ScriptedLLM
 from agentbox.analyze import input_report, prepare
 from agentbox.api.schemas import Job
@@ -48,6 +51,44 @@ def test_different_dataset_and_integer_precision():
             "gap": "9007199254740979",
         }
     )
+
+
+def test_group_totals_are_exact_and_order_independent():
+    # Each input fits the per-value contract. The winning total exceeds signed int64.
+    amount = 999_999_999_999_999_999
+    rows = [("东北,一部", amount)] * 10 + [("001", -7), ("001", 1), ("002", -6)]
+    expected = field_digest(
+        {
+            "region": "东北,一部",
+            "first": str(10 * amount),
+            "second": "-6",
+            "gap": str(10 * amount + 6),
+        }
+    )
+    rng = random.Random(42)
+    for _ in range(8):
+        rng.shuffle(rows)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["amount", "region"])
+        writer.writerows((f"{value:+d}", name) for name, value in rows)
+        ref = reference(CHECK, output.getvalue().encode("utf-8-sig"))
+        assert (ref.rows, ref.groups, ref.digest) == (13, 3, expected)
+
+
+def test_all_negative_groups_keep_lexical_winner():
+    data = b"region,amount\n001,-7\n1,-10\n002,-11\n"
+    ref = reference(CHECK, data)
+    assert ref.groups == 3
+    assert ref.digest == field_digest({"region": "001", "first": "-7", "second": "-10", "gap": "3"})
+
+
+def test_row_limit_is_inclusive():
+    full = b"region,amount\nB,2\n" + b"A,1\n" * (MAX_ROWS - 1)
+    assert reference(CHECK, full).rows == MAX_ROWS
+    with pytest.raises(BoxError) as exc:
+        reference(CHECK, full + b"B,1\n")
+    assert exc.value.code == "GROUP_CHECK_LIMIT"
 
 
 @pytest.mark.parametrize(

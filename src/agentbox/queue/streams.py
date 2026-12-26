@@ -336,6 +336,10 @@ class TaskQueue:
             error=result.get("error"),
             usage=usage,
         )
+        # Reconnecting after "answer" must not lose how the answer was checked.
+        for key in ("verification", "evidence_step", "evidence_corrections", "group_sum_check"):
+            if key in result:
+                event[key] = result[key]
         try:
             await self._owned(
                 d,
@@ -357,6 +361,7 @@ class TaskQueue:
             return False
         metrics.task_attempts.observe(d.attempt)
         metrics.tasks_total.labels(status=status).inc()
+        metrics.record_answer_check(result)
         metrics.task_duration_seconds.labels(priority=d.task["priority"]).observe(
             max(0.0, now - d.task["created_at"])
         )

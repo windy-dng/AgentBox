@@ -326,6 +326,42 @@
           "range": true
         }
       ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "回答核对结果（5 分钟）",
+      "description": "按提交终态统计。与执行输出一致只说明字段照录，和业务正确率分开解读。",
+      "datasource": {"type": "prometheus", "uid": "agentbox-prom"},
+      "gridPos": {"x": 0, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(agentbox_answer_checks_total[5m]))",
+          "legendFormat": "{{outcome}}",
+          "datasource": {"type": "prometheus", "uid": "agentbox-prom"},
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "触发依据纠正后的任务结果（5 分钟）",
+      "description": "只看触发过依据纠正的任务。单独的格式纠正和普通代码报错不计入。",
+      "datasource": {"type": "prometheus", "uid": "agentbox-prom"},
+      "gridPos": {"x": 12, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(agentbox_answer_checks_total{retried=\"yes\"}[5m]))",
+          "legendFormat": "{{outcome}}",
+          "datasource": {"type": "prometheus", "uid": "agentbox-prom"},
+          "range": true
+        }
+      ]
     }
   ]
 }
