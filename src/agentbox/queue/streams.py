@@ -337,7 +337,13 @@ class TaskQueue:
             usage=usage,
         )
         # Reconnecting after "answer" must not lose how the answer was checked.
-        for key in ("verification", "evidence_step", "evidence_corrections", "group_sum_check"):
+        for key in (
+            "verification",
+            "evidence_step",
+            "evidence_corrections",
+            "group_sum_check",
+            "column_hint_count",
+        ):
             if key in result:
                 event[key] = result[key]
         try:

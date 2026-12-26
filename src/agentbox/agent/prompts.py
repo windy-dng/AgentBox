@@ -5,7 +5,7 @@ from pathlib import PureWindowsPath
 
 from .review import ANALYSIS_GUIDE
 
-PROMPT_VERSION = "agentbox-codeact-v1.3"
+PROMPT_VERSION = "agentbox-codeact-v1.3.1"
 EVIDENCE_CORRECTIONS = {
     "evidence_mismatch": (
         "最终答案与最近一次 Python 输出不一致。逐字段照录最近输出，"
@@ -52,7 +52,11 @@ def system_prompt(
         "不要假设字段名。检查单位、空值与样本范围，先计算再下结论。"
         "输出只需要关键统计量和证据，报错时调整方法，不要重复同一动作。"
     )
-    if version in (PROMPT_VERSION, "agentbox-codeact-v1.2") and mode == "codeblock" and closed_form:
+    if (
+        version in (PROMPT_VERSION, "agentbox-codeact-v1.3", "agentbox-codeact-v1.2")
+        and mode == "codeblock"
+        and closed_form
+    ):
         base += ANALYSIS_GUIDE
     if require_evidence:
         base += (

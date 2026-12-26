@@ -205,6 +205,43 @@ def test_excel_reprints_required_fields_using_live_kernel(
     asyncio.run(run())
 
 
+def test_column_whitespace_observed_and_repaired_through_sse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repaired = CALC.replace("['amount']", "['amount ']")
+    llm = ScriptedLLM([scripted_call(CALC, "wrong"), scripted_call(repaired, "fix"), CORRECT])
+    monkeypatch.setattr(worker, "make_llm", lambda *args: llm)
+
+    async def run() -> None:
+        sample = ("sales.csv", DATA.replace(b"month,amount", b"month,amount ", 1))
+        async with stack(tmp_path, monkeypatch, "tools", sample) as (queue, sdk, manager):
+            task = await sdk.submit_task(
+                {
+                    **PAYLOAD,
+                    "column_hints": True,
+                    "group_sum_check": {"group_by": "region", "value": "amount "},
+                }
+            )
+            ticket = await queue.receive("headers", block_ms=0)
+            assert ticket and ticket.tid == task["task_id"]
+            await worker.run_delivery(queue, ticket)
+            result = (await sdk.get_task(ticket.tid))["result"]
+            assert result["verification"] == "group_sum_matched"
+            assert result["execution_errors"] == 1 and result["column_hint_count"] == 1
+            assert result["trace"][0]["column_hint"] == "whitespace"
+            assert result["answer"] == CORRECT and result["evidence_step"] == 2
+            feedback = llm.calls[1]["messages"][-1]["content"]
+            assert "[Column lookup]" in feedback and "KeyError" in feedback
+            assert "@gap[9]" not in feedback
+            events = [e async for e in sdk.stream_task_events(ticket.tid)]
+            notes = [e["data"].get("column_hint") for e in events if e["event"] == "observation"]
+            assert notes == ["whitespace", None]
+            assert events[-1]["data"]["column_hint_count"] == 1
+            assert not manager.slots and not await queue.load(ticket)
+
+    asyncio.run(run())
+
+
 def test_tied_winners_stop_before_inference_and_release_resources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

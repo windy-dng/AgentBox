@@ -19,6 +19,9 @@ from agentbox.sdk import AsyncAgentBox
 
 def add_check_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
+        "--column-hints", action="store_true", help="Explain whitespace-related pandas KeyErrors"
+    )
+    parser.add_argument(
         "--require-evidence", action="store_true", help="Require matching @field stdout"
     )
     parser.add_argument(
@@ -36,6 +39,7 @@ def analysis_job(args: argparse.Namespace) -> Job:
         files=args.files,
         format=args.format,
         require_evidence=args.require_evidence,
+        column_hints=args.column_hints,
         group_sum_check=GroupSumCheck(group_by=check[0], value=check[1]) if check else None,
     )
 
@@ -64,6 +68,7 @@ def public_answer(result: dict) -> dict:
         "group_sum_check",
         "steps",
         "execution_errors",
+        "column_hint_count",
         "format_corrections",
         "usage",
         "usage_complete",

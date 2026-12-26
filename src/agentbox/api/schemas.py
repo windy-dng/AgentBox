@@ -27,6 +27,7 @@ class Job(Strict):
     constraints: str | None = Field(None, max_length=16384)
     format: str | None = Field(None, max_length=16384)
     require_evidence: StrictBool | None = None
+    column_hints: StrictBool | None = None
     group_sum_check: GroupSumCheck | None = None
     model: str | None = Field(None, max_length=128)
     context_strategy: Literal["full", "truncate", "structured"] | None = None

@@ -53,6 +53,21 @@ class GroupReference:
     digest: str
     rows: int
     groups: int
+    parts: tuple[tuple[str, str], ...]
+
+    def mismatch_hint(self, answers: dict[str, str]) -> str:
+        """Report field roles and their definitions, never original cells or expected values."""
+        wrong = [
+            name if name in {"first", "second", "gap"} else "第一名分组名称"
+            for name, expected in self.parts
+            if name not in answers or field_digest({name: answers[name]}) != expected
+        ]
+        if not wrong:
+            return ""
+        details = "未通过的字段为 " + "、".join(wrong) + "。"
+        if wrong == ["gap"]:
+            return details + "请用两组总额直接相减，gap = first - second，重新打印全部字段。"
+        return details + "按合计降序取第一名和第二名。差额为 gap = first - second。"
 
 
 def _invalid() -> BoxError:
@@ -111,4 +126,5 @@ def reference(check: GroupSumCheck, content: bytes) -> GroupReference:
         "second": str(second),
         "gap": str(first - second),
     }
-    return GroupReference(field_digest(fields), rows, len(totals))
+    parts = tuple((name, field_digest({name: value})) for name, value in fields.items())
+    return GroupReference(field_digest(fields), rows, len(totals), parts)

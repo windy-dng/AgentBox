@@ -12,6 +12,7 @@ from agentbox.config import Settings
 from agentbox.observability import metrics
 
 from .answer import validated_answer
+from .column_hints import column_hint
 from .context import ContextStrategy, fingerprint, observation, truncate, variables_delta
 from .execution_evidence import capture, compare, field_digest, has_field_contract, replay_digest
 from .group_sums import GroupSumCheck, reference
@@ -220,6 +221,8 @@ class CodeAct:
             }
             if expected:
                 result["group_sum_check"] = {"rows": expected.rows, "groups": expected.groups}
+            if payload.get("column_hints"):
+                result["column_hint_count"] = sum("column_hint" in turn for turn in state.trace)
             state.final = result
             await save()
             await event(
@@ -272,6 +275,19 @@ class CodeAct:
                 "truncated": bool(result.get("truncated")),
                 "observation": truncate(view, 2000, 1000),
             }
+            if (
+                payload.get("column_hints")
+                and feedback
+                and not preview
+                and not restarted
+                and status == "error"
+                and strategy == ContextStrategy.STRUCTURED
+            ):
+                help_for_key = column_hint(result.get("error"), state.var_summaries)
+                if help_for_key:
+                    rec["column_hint"], detail = help_for_key
+                    view += "\n\n[Column lookup] " + detail
+                    rec["observation"] = truncate(view, 2000, 1000)
             if not preview and fmt and status == "ok" and not restarted:
                 stdout = str(result.get("stdout") or "")
                 problem = issue(cell, stdout)
@@ -430,6 +446,8 @@ class CodeAct:
                             return await finish(verdict)
                         state.evidence_correction_used = True
                         correction = EVIDENCE_CORRECTIONS[verdict]
+                        if verdict == "group_sum_mismatch" and expected:
+                            correction += expected.mismatch_hint(fields)
                         state.messages.append({"role": "user", "content": correction})
                         await event("evidence_correction", {"step": state.steps, "reason": verdict})
                         await save()

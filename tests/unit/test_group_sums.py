@@ -153,8 +153,23 @@ def test_reference_mismatch_never_leaks_expected_answer_to_model():
     assert result["evidence_corrections"] == 1
     assert result["trace"][1]["status"] == "group_sum_mismatch"
     assert "独立复算" in llm.calls[2]["messages"][-1]["content"]
+    assert "未通过的字段为 gap。" in llm.calls[2]["messages"][-1]["content"]
+    assert "gap = first - second" in llm.calls[2]["messages"][-1]["content"]
     assert "@gap[9]" not in str(llm.calls[:3])
     assert result["answer"] == GOOD
+
+
+def test_field_hint_only_includes_roles_and_no_untrusted_column_name():
+    check = GroupSumCheck(group_by="malicious_header", value="n")
+    ref = reference(check, b"malicious_header,n\nprivate_group,2037\nnext,1024\n")
+    fields = {"malicious_header": "wrong", "first": "2000", "second": "1024", "gap": "1013"}
+    note = ref.mismatch_hint(fields)
+    assert "第一名分组名称、first。" in note
+    assert not any(
+        value in note for value in ("malicious_header", "private_group", "2037", "1024", "1013")
+    )
+    assert not any(value in str(ref) for value in ("private_group", "'2037'", "'1024'"))
+    assert ref.mismatch_hint({**fields, "malicious_header": "private_group", "first": "2037"}) == ""
 
 
 def test_unrepaired_reference_mismatch_stops_without_answer():
