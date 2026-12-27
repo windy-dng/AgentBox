@@ -11,11 +11,29 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 
+class _Column(NamedTuple):
+    frame: str
+    key: str
+    via_helper: bool
+
+    def matches(self, other: _Column) -> bool:
+        if self.frame != other.frame:
+            return False
+        if self.via_helper or other.via_helper:
+            return self.key.strip() == other.key.strip()
+        return self.key == other.key
+
+
 class Update(NamedTuple):
     frame: str
     key: str
     op: str
     factor: str
+    via_helper: bool = False
+
+    def resolved(self) -> Update:
+        """Comparison key for a lookup, never for two different literal labels."""
+        return self._replace(key=self.key.strip(), via_helper=True)
 
 
 class Risk(NamedTuple):
@@ -38,7 +56,7 @@ def _literal(node: ast.expr) -> str | None:
     return None
 
 
-def _helper(node: ast.expr) -> tuple[str, str] | None:
+def _lookup(node: ast.expr) -> tuple[str, ast.expr] | None:
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
@@ -46,21 +64,48 @@ def _helper(node: ast.expr) -> tuple[str, str] | None:
         and not node.keywords
         and len(node.args) == 2
         and isinstance(node.args[0], ast.Name)
-        and (key := _literal(node.args[1])) is not None
     ):
-        return node.args[0].id, key.strip()
+        return node.args[0].id, node.args[1]
     return None
 
 
-def _column(node: ast.expr, aliases: dict[str, tuple[str, str]]) -> tuple[str, str] | None:
+def _helper(node: ast.expr) -> tuple[str, str] | None:
+    call = _lookup(node)
+    if call and (key := _literal(call[1])) is not None and key.strip():
+        return call[0], key.strip()
+    return None
+
+
+def _unpack(
+    target: ast.Tuple | ast.List, value: ast.expr, aliases: dict[str, tuple[str, str]]
+) -> None:
+    """Remember by, value = column_keys(df, ['region', 'amount']) across model turns."""
+    for item in target.elts:
+        if isinstance(item, ast.Name):
+            aliases.pop(item.id, None)
+    call = _lookup(value)
+    if not call or not isinstance(call[1], (ast.List, ast.Tuple)):
+        return
+    names = [item.id for item in target.elts if isinstance(item, ast.Name)]
+    keys = [(_literal(item) or "").strip() for item in call[1].elts]
+    if (
+        len(names) == len(target.elts) == len(keys)
+        and len(set(names)) == len(names)
+        and all(keys)
+        and len(set(keys)) == len(keys)
+    ):
+        aliases.update((name, (call[0], key)) for name, key in zip(names, keys, strict=True))
+
+
+def _column(node: ast.expr, aliases: dict[str, tuple[str, str]]) -> _Column | None:
     if not isinstance(node, ast.Subscript) or not isinstance(node.value, ast.Name):
         return None
     name = node.value.id
     key = _literal(node.slice)
     if key is not None:
-        return name, key
+        return _Column(name, key, False)
     alias = aliases.get(node.slice.id) if isinstance(node.slice, ast.Name) else _helper(node.slice)
-    return alias if alias and alias[0] == name else None
+    return _Column(*alias, True) if alias and alias[0] == name else None
 
 
 def _update(node: ast.stmt, aliases: dict[str, tuple[str, str]]) -> Update | None:
@@ -79,7 +124,8 @@ def _update(node: ast.stmt, aliases: dict[str, tuple[str, str]]) -> Update | Non
             and left.func.attr == "astype"
         ):
             left = left.func.value
-        if _column(left, aliases) != target:
+        source = _column(left, aliases)
+        if not source or not target or not source.matches(target):
             return None
     else:
         return None
@@ -98,7 +144,7 @@ def _update(node: ast.stmt, aliases: dict[str, tuple[str, str]]) -> Update | Non
         base, exponent = (v.value for v in factors)
         if type(base) is int and base in (2, 10) and type(exponent) is int and 0 <= exponent <= 32:
             operand = ast.dump(ast.Constant(base**exponent))
-    return Update(*target, type(op).__name__, operand)
+    return Update(target.frame, target.key, type(op).__name__, operand, target.via_helper)
 
 
 def _rebound(name: str, expr: ast.expr) -> bool:
@@ -121,16 +167,30 @@ def inspect_retry(
     except (SyntaxError, RecursionError, ValueError, UnicodeError):
         return Review([], watch, watch, aliases)
     outstanding = {r.update: r for r in watch}
+    # A helper request can resolve to a whitespace-padded original label, in either
+    # turn. Two literal references stay distinct, even when their stripped keys match.
+    resolved = {r.update.resolved(): r for r in watch}
     # On failure a replacement might not have run. Keep earlier risks as well.
     failed = outstanding.copy()
     frames: set[str] = set()
     columns: set[tuple[str, str]] = set()
+    lookup_resets: set[tuple[str, str]] = set()
+    all_resets: set[tuple[str, str]] = set()
+
+    def replaced(edit: Update) -> bool:
+        if edit.frame in frames or edit[:2] in columns:
+            return True
+        resets = all_resets if edit.via_helper else lookup_resets
+        return (edit.frame, edit.key.strip()) in resets
+
     flags = []
     for node in lines:
         edit = _update(node, aliases)
         if edit:
-            prior = outstanding.get(edit)
-            if prior and edit.frame not in frames and edit[:2] not in columns and len(flags) < 8:
+            prior = outstanding.get(edit) or (
+                resolved.get(edit) if edit.via_helper else outstanding.get(edit.resolved())
+            )
+            if prior and not replaced(prior.update) and len(flags) < 8:
                 flags.append(
                     {
                         "failed_step": prior.step,
@@ -150,9 +210,14 @@ def inspect_retry(
                         aliases[t.id] = key
                     if _rebound(t.id, node.value):
                         frames.add(t.id)
-                elif (col := _column(t, aliases)) and _rebound(col[0], node.value):
-                    columns.add(col)
-    retained = [r for r in watch if r.update.frame not in frames and r.update[:2] not in columns]
+                elif isinstance(t, (ast.Tuple, ast.List)):
+                    _unpack(t, node.value, aliases)
+                elif (col := _column(t, aliases)) and _rebound(col.frame, node.value):
+                    columns.add(col[:2])
+                    all_resets.add((col.frame, col.key.strip()))
+                    if col.via_helper:
+                        lookup_resets.add(col[:2])
+    retained = [r for r in watch if not replaced(r.update)]
     return Review(flags, retained, list(failed.values()), aliases)
 
 

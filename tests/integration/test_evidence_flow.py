@@ -321,6 +321,8 @@ def test_column_keys_and_pre_execution_guard_with_real_sse(
     name = "units." + suffix
     blob = b"region,value \nA,150\nB,230\n"
     reader = "read_csv"
+    select = "col=column_keys(df,'value')"
+    retry_key = "column_keys(df, 'value')"
     if suffix == "xlsx":
         from openpyxl import Workbook
 
@@ -331,12 +333,15 @@ def test_column_keys_and_pre_execution_guard_with_real_sse(
         book.save(data)
         book.close()
         blob, reader = data.getvalue(), "read_excel"
+        # The same padded label, referenced first via unpacking and then literally.
+        select = "by,col=column_keys(df,['region','value'])"
+        retry_key = "'value '"
 
     first = (
         f"import pandas as pd\ndf=pd.{reader}('/workspace/data/{name}')\n"
-        "col=column_keys(df,'value')\ndf[col] //= 10\nraise ValueError('after conversion')"
+        f"{select}\ndf[col] //= 10\nraise ValueError('after conversion')"
     )
-    duplicate = "df[column_keys(df, 'value')] //= 10\nprint('must not run')"
+    duplicate = f"df[{retry_key}] //= 10\nprint('must not run')"
     recover = (
         "selected=column_keys(df, [' value', 'region'])\n"
         "assert df[selected].iloc[:,0].tolist()==[15,23]\n"

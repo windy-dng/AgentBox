@@ -108,6 +108,51 @@ def test_raw_duplicate_check_happens_before_pandas_renames_headers(
     assert "amount.1" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("change", "again"),
+    [
+        ("df['amount '] *= 100", "df[column_keys(df, 'amount')] *= 100"),
+        ("df[column_keys(df, ' amount')] *= 100", "df['amount '] *= 100"),
+        ("by, key = column_keys(df, ['region','amount'])\ndf[key] *= 100", "df['amount '] *= 100"),
+        ("df['amount '] *= 100", "by, key = column_keys(df, ('region','amount'))\ndf[key] *= 100"),
+    ],
+)
+def test_mixed_column_references_cannot_repeat_a_failed_update_after_resume(change, again):
+    first = LOAD + "\n" + change + "\nfail()"
+    replies = proposals("codeblock", first, again, FIX, "@total[9]")
+    result, _, session, states, _ = run(
+        replies, [OK, BAD, ANSWER], payload=JOB, agent_mode="codeblock"
+    )
+    assert result["retry_block_count"] == 1 and len(session.codes) == 3
+    checkpoint = State.model_validate_json(json.dumps(states[1])).model_dump(mode="json")
+    recovered = SequenceSession(ANSWER)
+    replay = asyncio.run(
+        CodeAct(Settings(agent_mode="codeblock"), ScriptedLLM(replies[1:])).run(
+            recovered, JOB, resume=checkpoint
+        )
+    )
+    assert replay["retry_block_count"] == 1 and [s.strip() for s in recovered.codes] == [FIX]
+    assert replay["trace"][1]["retry_flags"][0]["operation"] == "Mult"
+
+
+def test_literal_columns_are_exact_and_alias_unpacking_is_conservative():
+    change = "df['amount '] *= 100"
+    watch = inspect_retry(change, 1, []).after_failure
+    assert not inspect_retry("df['amount'] *= 100", 2, watch).flags
+    assert inspect_retry("df['amount'] = source\n" + change, 2, watch).flags
+    unpack = "[by, key] = column_keys(df, ['region','amount'])"
+    aliases = inspect_retry(unpack, 2, watch).aliases
+    assert aliases == {"by": ("df", "region"), "key": ("df", "amount")}
+    assert inspect_retry("df[key] *= 100", 3, watch, aliases).flags
+    assert not inspect_retry("df[by] *= 100", 3, watch, aliases).flags
+    assert not inspect_retry("by,key = other()\ndf[key] *= 100", 3, watch, aliases).flags
+    assert not inspect_retry("a,b=column_keys(df,['amount'])", 2, watch).aliases
+    assert not inspect_retry("key, = column_keys(df, [dynamic])", 2, watch).aliases
+    assert not inspect_retry("df[column_keys(df,'amount')] = original\n" + change, 3, watch).flags
+    assert not inspect_retry("df['amount '] = original\ndf[key] *= 100", 3, watch, aliases).flags
+    assert not inspect_retry("df['amount '] = original", 3, watch).after_success
+
+
 def test_timeout_and_changed_literal_preserve_scalar_alias_and_watch_across_recovery():
     first = "key=column_keys(df,'timestamp')\ndf[key] //= 10**9\nfail()"
     retry = "df[key] //= 1_000_000_000\nprint('different cell')"
