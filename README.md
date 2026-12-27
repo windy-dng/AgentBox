@@ -39,6 +39,8 @@ python examples/compare_evidence.py
 
 运行 `python scripts/sales_diagnostics.py` 可查看正常回答、抄错数字、算错数字三种演示的执行计划。故障场景混合了指定动作和真实推理，与基准评测分开统计。另有可选的 `--column-hints` 用于排查列名两端的空白。详见[实测与局限](docs/repair-notes.md)。
 
+在真实失败题上，看到提示并不保证恢复。[第 590 号题的独立复测](docs/column-case.md)中，两组均因重复动作停止。两组请求的 9 个列名里，原样匹配能找到 7 个，只清理表头后能找到 6 个。离线检查时同时清理表头和查询键、拒绝重名，可定位全部 9 个键。该检查没有改变模型答案或基准成绩。运行 `python examples/recheck_columns.py --show` 可离线查看表格。
+
 ## v1.3 回答核对实验
 
 以下按提交 `2ac2e45` 的测量版本统计。后续 v1.3.1 只复测了针对性案例，没有把新版本的结果混入下表。

@@ -1,0 +1,114 @@
+{
+  "complete": true,
+  "selected_after_failure": true,
+  "question_id": 590,
+  "manifest": "c1c6fe38e2c97ee7440d18108d1c9a1d35ad927d6a79bb4f4523691ad8667e87",
+  "table_sha256": "17da5edda18a5a5c2168f5f06a0a90604efef810cac0d17492723ddad2685753",
+  "prompt_version": "agentbox-codeact-v1.3.1",
+  "source": {
+    "agent_sha256": "8082824cc80b9767a9206d98d9032ce9fb0fa865141ef49945ba918861d33c39",
+    "eval_sha256": "e2b2ec142ab6d5244a621c2d11acfe5e26be6bfc4fb07083b62193b570ec8f5c",
+    "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+  },
+  "configuration": {
+    "protocol": "codeact",
+    "context_strategy": "structured",
+    "error_feedback": true,
+    "max_steps": 10,
+    "repeat_limit": 2,
+    "require_evidence": true
+  },
+  "cases": [
+    {
+      "column_hints": false,
+      "matched": false,
+      "status": "failed",
+      "error": "repeat_limit",
+      "verification": "unverified",
+      "turns": 6,
+      "tokens": 17443,
+      "action_status": [
+        "error",
+        "error",
+        "error",
+        "error",
+        "error",
+        "repeat_limit"
+      ],
+      "analysis_exceptions": [
+        "KeyError",
+        "KeyError",
+        "KeyError",
+        "KeyError",
+        "KeyError"
+      ],
+      "hint_steps": [],
+      "trace_sha256": "767207a68105bcc8b274ca883f72f253024bdde87a8271fed45351c24b6f7433"
+    },
+    {
+      "column_hints": true,
+      "matched": false,
+      "status": "failed",
+      "error": "repeat_limit",
+      "verification": "unverified",
+      "turns": 6,
+      "tokens": 16656,
+      "action_status": [
+        "error",
+        "error",
+        "ok",
+        "error",
+        "error",
+        "repeat_limit"
+      ],
+      "analysis_exceptions": [
+        "KeyError",
+        "KeyError",
+        null,
+        "KeyError",
+        "KeyError"
+      ],
+      "hint_steps": [
+        2,
+        4,
+        5
+      ],
+      "trace_sha256": "8c8d70a5dfa7744f1bcccba6a7c0d78aa004a42bbb39a36a6ff617ab84a766b1"
+    }
+  ],
+  "image": "sha256:d0af4be642b87217c6c086d969e06395034a8e864b2b58e4ac839e096afcdc1d",
+  "model": {
+    "provider": "ollama",
+    "version": "0.40.15",
+    "model": "qwen2.5-coder:7b",
+    "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "quantization": "Q4_K_M",
+    "options": {
+      "temperature": 0,
+      "seed": 20261213,
+      "num_ctx": 8192,
+      "num_predict": 1536
+    }
+  },
+  "batch": "case-590-20261227T052051.625200Z",
+  "same_first_code": false,
+  "same_literal_keys": true,
+  "lookup_counts": [
+    {
+      "requested": 9,
+      "exact": 7,
+      "strip_headers_only": 6,
+      "unique_trimmed": 9,
+      "ambiguous": 0,
+      "missing": 0
+    },
+    {
+      "requested": 9,
+      "exact": 7,
+      "strip_headers_only": 6,
+      "unique_trimmed": 9,
+      "ambiguous": 0,
+      "missing": 0
+    }
+  ]
+}
