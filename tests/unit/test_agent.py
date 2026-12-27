@@ -230,20 +230,19 @@ def test_lost_state(status: str, generation: int, error: str) -> None:
 
 
 def test_fixed_csv_excel_previews(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Use only authored local test data; exercise the same preview function as inside the kernel."""
     import pandas as pd
 
-    here = Path(__file__).resolve().parent
-    with tempfile.TemporaryDirectory(dir=here) as d:
-        monkeypatch.setattr(tempfile, "tempdir", d)
-        frame = pd.DataFrame({"label": ["abc"] * 9, "v": range(9)})
-        frame.to_csv(Path(d) / "data.csv", index=False)
-        frame.to_excel(Path(d) / "data.xlsx", index=False, engine="openpyxl")
-        files = ["data.csv", "data.xlsx"]
-        compile(preview_code(files), "<preview>", "exec")
-        _agentbox_preview(files, d + "/")
+    # Keep both the fixtures and openpyxl's scratch files outside the source tree.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    frame = pd.DataFrame({"label": ["abc"] * 9, "v": range(9)})
+    frame.to_csv(tmp_path / "data.csv", index=False)
+    frame.to_excel(tmp_path / "data.xlsx", index=False, engine="openpyxl")
+    files = ["data.csv", "data.xlsx"]
+    compile(preview_code(files), "<preview>", "exec")
+    _agentbox_preview(files, str(tmp_path) + "/")
     preview = [json.loads(row) for row in capsys.readouterr().out.splitlines()]
     assert [r["file"] for r in preview] == files
     for row in preview:
