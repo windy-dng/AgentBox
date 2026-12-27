@@ -54,6 +54,10 @@ python examples/recheck_columns.py --audit-local case-590-20261227T052051.625200
 python examples/recheck_columns.py --run-local
 ```
 
+## 追加实验
+
+在独立会话中试用[按唯一表头取列的函数](column-keys-guide.md)，同时保留了上面两次失败的记录。实测中取列通过，模型答案匹配标签，仍查出重试导致单位被转换两次。[四轮回放](column-keys.md)说明为什么还需要检查模型实际使用的特征。
+
 ## 如何复现
 
 重建已保存状态表无需服务。重新推理需要项目依赖、已存在的本机 Qwen 模型和沙箱镜像，条件见[运行指南](run.md)。每次运行单独保存新文件，保留历史成功和失败记录。

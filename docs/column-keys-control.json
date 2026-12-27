@@ -1,0 +1,19 @@
+{
+  "batch": "keys-20261227T090440.160122Z",
+  "cell_sha256": "29c4cf8dd4d6e6445913582073b04fbebdb355ac34f7731b601b0ede020358bf",
+  "image": "sha256:d0af4be642b87217c6c086d969e06395034a8e864b2b58e4ac839e096afcdc1d",
+  "table_sha256": "17da5edda18a5a5c2168f5f06a0a90604efef810cac0d17492723ddad2685753",
+  "pandas": "2.3.3",
+  "sklearn": "1.9.1",
+  "train_rows": 76,
+  "test_rows": 20,
+  "unique_train_times_repeated": 1,
+  "unique_train_times_once": 76,
+  "same_integer": true,
+  "absolute_prediction_difference": 0.0,
+  "reproduced_original_integer": true,
+  "control": "scale-20261227T091245.861850Z",
+  "target_rows": 96,
+  "target_distinct": 1,
+  "feature_count": 6
+}

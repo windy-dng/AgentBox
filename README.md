@@ -41,6 +41,8 @@ python examples/compare_evidence.py
 
 在真实失败题上，看到提示并不保证恢复。[第 590 号题的独立复测](docs/column-case.md)中，两组均因重复动作停止。两组请求的 9 个列名里，原样匹配能找到 7 个，只清理表头后能找到 6 个。离线检查时同时清理表头和查询键、拒绝重名，可定位全部 9 个键。该检查没有改变模型答案或基准成绩。运行 `python examples/recheck_columns.py --show` 可离线查看表格。
 
+后续将[唯一取列函数](examples/column_keys.py)加载到新会话，9 个请求列的实际数据和顺序均通过了按位置复核。另一会话中，模型四轮后给出匹配标签的答案。但失败重试重复换算了时间列，训练集的 76 个不同时间点变为 1 个。原表目标值恰好是常量，两种做法得到相同预测。详见[逐轮回放](docs/column-keys.md)和[固定条件对照](docs/column-keys-guide.md)。这是可选示例，未改默认工作流或历史成绩。运行 `python examples/verify_column_keys.py --show` 即可离线复盘。
+
 ## v1.3 回答核对实验
 
 以下按提交 `2ac2e45` 的测量版本统计。后续 v1.3.1 只复测了针对性案例，没有把新版本的结果混入下表。
