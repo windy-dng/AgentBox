@@ -2,7 +2,7 @@
 
 AgentBox 让本地大模型通过编写和执行 Python 分析 CSV 与 Excel 文件。模型在同一个 IPython 会话中查看表结构、运行代码、根据报错修正，再提交答案。适用于本机受控数据，避免向公网开放或执行陌生人提供的代码。
 
-[两次纠错实测](docs/repair-notes.md) · [逐轮回放](docs/sales-replay-v131.md) · [运行示例](docs/run.md) · [答案核对与纠正](docs/answer-checks.md) · [实现与隔离边界](docs/architecture.md) · [七组消融实验](docs/experiments.md) · [故障恢复与压测](docs/local_acceptance.md)
+[列名匹配与重试检查](docs/flow-guards.md) · [验收记录](docs/progress.md) · [两次纠错实测](docs/repair-notes.md) · [逐轮回放](docs/sales-replay-v131.md) · [运行示例](docs/run.md) · [答案核对与纠正](docs/answer-checks.md) · [实现与隔离边界](docs/architecture.md) · [七组消融实验](docs/experiments.md) · [故障恢复与压测](docs/local_acceptance.md)
 
 ## 一个可核对的例子
 
@@ -25,6 +25,12 @@ python scripts/analyze_qwen.py --directory examples --files sales.csv --question
 |`format_checked_only`|只有格式依据。可用 `--require-evidence` 禁止按此等级交付。|
 |`unverified`|开放式回答未作字段核对，或任务失败。先检查 `status`。|
 
+## v1.4 如何避免重复换算
+
+当 CSV 或 Excel 里的列名带有首尾空白，模型可以用 `column_keys` 找到唯一的原始标签。重名时会报告歧义。若一段代码先把金额乘以 100 再报错，内核里可能已是换算后的金额。模型再次提出相同换算时，CodeAct 会先检查语法，发现冲突会发出 `retry_blocked` 事件并要求修正。这两项功能默认开启。
+
+在加了尾部空格的销售表上，本地 Qwen 最后一轮复测的正常分析和故障恢复都通过原表复算。恢复场景的前两步由脚本指定，模型只负责后续处理。前两版各有一次恢复失败。[四版记录与适用范围](docs/flow-guards.md)列出了具体结果。检查只覆盖部分代码形式，无法回滚内核或保证统计方法正确。
+
 ## v1.3.1 故障复测
 
 在销售表中人为注入一次计算错误，让代码和回答都给出差额 10。第一次实验中，模型重算后仍未通过独立复算，系统拒绝交付。修改后，纠正提示会指出未通过的字段并说明差额公式。相同样例中，模型重新执行，再次作答时通过复算。两次均未把参考数值传给模型。
@@ -41,11 +47,11 @@ python examples/compare_evidence.py
 
 在真实失败题上，看到提示并不保证恢复。[第 590 号题的独立复测](docs/column-case.md)中，两组均因重复动作停止。两组请求的 9 个列名里，原样匹配能找到 7 个，只清理表头后能找到 6 个。离线检查时同时清理表头和查询键、拒绝重名，可定位全部 9 个键。该检查没有改变模型答案或基准成绩。运行 `python examples/recheck_columns.py --show` 可离线查看表格。
 
-后续将[唯一取列函数](examples/column_keys.py)加载到新会话，9 个请求列的实际数据和顺序均通过了按位置复核。另一会话中，模型四轮后给出匹配标签的答案。但失败重试重复换算了时间列，训练集的 76 个不同时间点变为 1 个。原表目标值恰好是常量，两种做法得到相同预测。详见[逐轮回放](docs/column-keys.md)和[固定条件对照](docs/column-keys-guide.md)。这是可选示例，未改默认工作流或历史成绩。运行 `python examples/verify_column_keys.py --show` 即可离线复盘。
+后续将[唯一取列函数](examples/column_keys.py)加载到新会话，9 个请求列的实际数据和顺序均通过了按位置复核。另一会话中，模型四轮后给出匹配标签的答案。但失败重试重复换算了时间列，训练集的 76 个不同时间点变为 1 个。原表目标值恰好是常量，两种做法得到相同预测。详见[逐轮回放](docs/column-keys.md)和[固定条件对照](docs/column-keys-guide.md)。这组历史记录来自 v1.3.1 的独立示例。运行 `python examples/verify_column_keys.py --show` 即可离线复盘。
 
 ## v1.3 回答核对实验
 
-以下按提交 `2ac2e45` 的测量版本统计。后续 v1.3.1 只复测了针对性案例，没有把新版本的结果混入下表。
+以下按提交 `39d85c9` 的测量版本统计。后续 v1.3.1 和 v1.4 的针对性复测单独记录，未计入下表。
 
 |50 道调试题各跑一次|整题匹配公开标签|交付且字段与执行一致|只通过格式校验|失败|平均 token / 题|
 |---|---:|---:|---:|---:|---:|

@@ -1,0 +1,240 @@
+{
+  "model": {
+    "provider": "ollama",
+    "version": "0.40.15",
+    "model": "qwen2.5-coder:7b",
+    "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "quantization": "Q4_K_M",
+    "options": {
+      "temperature": 0,
+      "seed": 20261213,
+      "num_ctx": 8192,
+      "num_predict": 1536
+    }
+  },
+  "image": "sha256:d0af4be642b87217c6c086d969e06395034a8e864b2b58e4ac839e096afcdc1d",
+  "prompt_version": "agentbox-codeact-v1.4",
+  "fixture_sha256": "4a01cd8988eb305e3e2efda4334bc04deb273b3317feb2f5b9e4d8aa943545cf",
+  "trials": [
+    {
+      "commit": "2bd5449263e883f92cd34bafd8426dfc4258e102",
+      "run": "guards-20261227T102508.065877Z.json",
+      "source": {
+        "agent_sha256": "cd9c3d4f33bbb0118a2c9e13b4a5c66ec60bd2701b9674beb3ca7ad893185ca8",
+        "eval_sha256": "984133a2ba8ff95fc5c9625f3f6eaf5ab6071fbdbad48d65aaecb983cecf0073",
+        "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+      },
+      "cases": [
+        {
+          "injected_actions": 0,
+          "model_calls": 3,
+          "statuses": [
+            "error",
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            2
+          ],
+          "code_runs": 2,
+          "blocked": 0,
+          "verification": "group_sum_matched",
+          "evidence_step": 2,
+          "error": null,
+          "passed": true,
+          "trace_sha256": null,
+          "provider_tokens": 3872
+        },
+        {
+          "injected_actions": 2,
+          "model_calls": 5,
+          "statuses": [
+            "error",
+            "retry_blocked",
+            "ok",
+            "ok",
+            "group_sum_mismatch",
+            "ok",
+            "group_sum_mismatch"
+          ],
+          "model_lookup_syntax_steps": [
+            3,
+            4,
+            6
+          ],
+          "code_runs": 4,
+          "blocked": 1,
+          "verification": "unverified",
+          "evidence_step": null,
+          "error": "group_sum_mismatch",
+          "passed": false,
+          "trace_sha256": null,
+          "provider_tokens": 7541
+        }
+      ]
+    },
+    {
+      "commit": "406a3a686c134815a08f31bf09f5704065deb889",
+      "run": "guards-20261227T102821.503814Z.json",
+      "source": {
+        "agent_sha256": "43db53941395251c9be90643ba96358e01451f1afb59be2fb0ce07c514f7cc1e",
+        "eval_sha256": "984133a2ba8ff95fc5c9625f3f6eaf5ab6071fbdbad48d65aaecb983cecf0073",
+        "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+      },
+      "cases": [
+        {
+          "injected_actions": 0,
+          "model_calls": 3,
+          "statuses": [
+            "error",
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            2
+          ],
+          "code_runs": 2,
+          "blocked": 0,
+          "verification": "group_sum_matched",
+          "evidence_step": 2,
+          "error": null,
+          "passed": true,
+          "trace_sha256": "694369a7f389d224965a25c5d0dc47bf7230c7aa72f472808ae4240b7d2cc3d9",
+          "provider_tokens": 3872
+        },
+        {
+          "injected_actions": 2,
+          "model_calls": 8,
+          "statuses": [
+            "error",
+            "retry_blocked",
+            "ok",
+            "error",
+            "ok",
+            "group_sum_mismatch",
+            "ok",
+            "error",
+            "ok",
+            "group_sum_mismatch"
+          ],
+          "model_lookup_syntax_steps": [
+            3,
+            5,
+            7,
+            9
+          ],
+          "code_runs": 7,
+          "blocked": 1,
+          "verification": "unverified",
+          "evidence_step": null,
+          "error": "group_sum_mismatch",
+          "passed": false,
+          "trace_sha256": "b97b4e613b144844457be6c1f750b706905cc6b5e8e9ca9e970db1e7ade4f045",
+          "provider_tokens": 15122
+        }
+      ]
+    },
+    {
+      "commit": "e130094d47220242b2e832a66d293be221f78ad1",
+      "run": "guards-20261227T141346.686479Z.json",
+      "source": {
+        "agent_sha256": "de739e7b9cd61053dc2817a0113476c0aca589e24b98476ac10545d1ac384028",
+        "eval_sha256": "984133a2ba8ff95fc5c9625f3f6eaf5ab6071fbdbad48d65aaecb983cecf0073",
+        "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+      },
+      "cases": [
+        {
+          "injected_actions": 0,
+          "model_calls": 2,
+          "statuses": [
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            1
+          ],
+          "code_runs": 1,
+          "blocked": 0,
+          "verification": "group_sum_matched",
+          "evidence_step": 1,
+          "error": null,
+          "passed": true,
+          "trace_sha256": "beaf1ecfa5994a2790b44964431bc10f32e928577ec46a2cefdf47ad50162625",
+          "provider_tokens": 2344
+        },
+        {
+          "injected_actions": 2,
+          "model_calls": 2,
+          "statuses": [
+            "error",
+            "retry_blocked",
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            3
+          ],
+          "code_runs": 2,
+          "blocked": 1,
+          "verification": "group_sum_matched",
+          "evidence_step": 3,
+          "error": null,
+          "passed": true,
+          "trace_sha256": "4b35cc585ebf8599443986146bf743be4d212a231c12a7276ebffb5f13b6d37c",
+          "provider_tokens": 2853
+        }
+      ]
+    },
+    {
+      "commit": "b54f854e152fb93aa549602e7bf85dbed6c40cbd",
+      "run": "guards-20261227T142723.655694Z.json",
+      "source": {
+        "agent_sha256": "cb2153c062d41a8e6820b055bf1ad27181cd978a20e1deebba2fdf5d4b3f8507",
+        "eval_sha256": "984133a2ba8ff95fc5c9625f3f6eaf5ab6071fbdbad48d65aaecb983cecf0073",
+        "scorer_sha256": "c22ea71666a998142d86f80368513ee03bc58458600e573d394a78008cb3f1d0"
+      },
+      "cases": [
+        {
+          "injected_actions": 0,
+          "model_calls": 2,
+          "statuses": [
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            1
+          ],
+          "code_runs": 1,
+          "blocked": 0,
+          "verification": "group_sum_matched",
+          "evidence_step": 1,
+          "error": null,
+          "passed": true,
+          "trace_sha256": "7573215d2f05900e9be6cb7475a3cd9cfa7e49da852a2a57b57cd1dc6adfef12",
+          "provider_tokens": 2344
+        },
+        {
+          "injected_actions": 2,
+          "model_calls": 2,
+          "statuses": [
+            "error",
+            "retry_blocked",
+            "ok",
+            "final"
+          ],
+          "model_lookup_syntax_steps": [
+            3
+          ],
+          "code_runs": 2,
+          "blocked": 1,
+          "verification": "group_sum_matched",
+          "evidence_step": 3,
+          "error": null,
+          "passed": true,
+          "trace_sha256": "202f61f21f548b28638d0bf4f2f6f90f59d3ddc914a40732f756dd6c5a81122f",
+          "provider_tokens": 2853
+        }
+      ]
+    }
+  ]
+}

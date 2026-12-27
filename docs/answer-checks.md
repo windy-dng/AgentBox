@@ -72,22 +72,25 @@ python scripts/sales_diagnostics.py --run-local
 |组名非空、长度不超过 256，无两端空白、换行或方括号。数值列为最多 18 位的十进制整数，可带正负号|不猜测空值、百分数、小数或千分位的含义。|
 |至少两个分组且第一名唯一|并列第一时返回 `INVALID_GROUP_INPUT`。并列第二只使用第二名总额。|
 
+v1.4 默认在取列时忽略表头两端空白，指定的每个列名都必须唯一匹配。`column_matching=false` 可恢复精确匹配。组名按原始值处理，未做空白归并。
+
 该规则只验证指定的整数分组任务。若问题带有“只看二月”等其他条件，请勿开启此规则。XLSX 可用强制字段核对，但不支持上述独立复算。
 
 ## 按执行顺序读源码
 
-下列行号对应提示版本 v1.3.1 的 [codeact.py](../src/agentbox/agent/codeact.py)。模型调用在旧版 v1.2 的第 285 行、v1.3 的第 341 行，当前位于第 357 行。
+下表对应 v1.4 的 [codeact.py](../src/agentbox/agent/codeact.py)。若要复查下面销售表示例的历史轨迹，请使用 v1.3.1 快照 `bd2f946`。
 
 |位置|输入和状态变化|
 |---|---|
-|[44 行](../src/agentbox/agent/codeact.py#L44)|`State` 的 `replay_digests` 与已执行的每段代码一一对应。`evidence_correction_used` 记录是否已经给过依据纠正机会。|
-|[154–165 行](../src/agentbox/agent/codeact.py#L154)|开启分组复算时读取原始字节。参考值的整体摘要和逐字段摘要只留在编排程序的局部变量中。|
-|[329–357 行](../src/agentbox/agent/codeact.py#L329)|先预览，再构造两条模型消息。预览也有重放摘要，但不会成为最终答案的依据。|
-|[357–372 行](../src/agentbox/agent/codeact.py#L357)|模型返回 `response` 后，编排程序更新用量、轮数和轨迹，然后解析代码或答案。|
-|[467 行](../src/agentbox/agent/codeact.py#L467) → [240 行](../src/agentbox/agent/codeact.py#L240)|在沙箱执行代码，保存重放摘要，用完整标准输出生成字段摘要。此后才把执行反馈加入对话。|
-|[286 行](../src/agentbox/agent/codeact.py#L286)|可选的列名检查从变量摘要里寻找与 `KeyError` 中的键只差首尾空白的列名，将提示加入执行反馈。|
-|[417–456 行](../src/agentbox/agent/codeact.py#L417)|先验格式，再核对执行输出，最后按配置核对原表。触发纠正时记录原因、追加一条消息、保存检查点并继续循环。第 450 行将不一致的字段角色加入纠正消息，排除原始参考值。|
-|[189 行](../src/agentbox/agent/codeact.py#L189)|`finish` 返回核对标记、作为依据的模型轮次和纠正次数。回看 `trace` 可区分代码执行、格式问题和依据问题。|
+|[49–73 行](../src/agentbox/agent/codeact.py#L49)|`State` 分别保存已执行代码、重放摘要、核对机会、待检查的列、别名和待处理的拦截状态。|
+|[166–199 行](../src/agentbox/agent/codeact.py#L166)|检查开关和原始文件。分组复算的参考摘要只留在编排程序中。|
+|[378–418 行](../src/agentbox/agent/codeact.py#L378)|预览时安装取列函数，组装模型消息并保存检查点。预览不能当作最终答案的依据。|
+|[424–439 行](../src/agentbox/agent/codeact.py#L424)|模型返回后更新用量、轮数和轨迹，解析代码或答案。|
+|[537–564 行](../src/agentbox/agent/codeact.py#L537)|检查整段代码重复次数和同列重复换算。拦截时保留状态并反馈，不执行这段代码。|
+|[268–319 行](../src/agentbox/agent/codeact.py#L268)|仅为实际执行的代码记录重放摘要。分析输出先提取字段依据，再生成展示给模型的反馈。可选的 `column_hints` 在此诊断部分取列错误。|
+|[564–587 行](../src/agentbox/agent/codeact.py#L564)|按执行状态更新风险记录和别名，把反馈写入消息，保存检查点。|
+|[470–535 行](../src/agentbox/agent/codeact.py#L470)|限制拦截后直接作答，依次核对格式、执行输出和配置的原表计算。需要修正时提示字段角色，不给出参考答案。|
+|[212–263 行](../src/agentbox/agent/codeact.py#L212)|`finish` 返回核对标记、依据轮次、纠正和拦截次数。|
 
 ### 怎么读每一轮的 State
 

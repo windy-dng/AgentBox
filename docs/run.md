@@ -41,7 +41,13 @@ python scripts/sales_diagnostics.py --run-local
 
 需要自行设置字段时，保留 `@字段[要求]`，每个字段名仅出现一次。详情见[输入限制、错误码与重试](answer-checks.md)。
 
-### 检查列名空格
+### 默认的取列与重试检查
+
+提交 CSV 或 XLSX 任务时，预览步骤会加载 `column_keys`，用于匹配仅首尾空白有差异的列名。执行出错后，CodeAct 会在下一次执行前检查是否重复修改同一列。可在分析命令中分别使用 `--no-column-matching` 和 `--no-retry-guard`，或在任务的 `payload` 中指定 `"column_matching": false` 和 `"retry_guard": false`。见[示例、事件和恢复说明](flow-guards.md)。
+
+运行 `python scripts/guard_smoke.py` 查看本机试验计划。已满足运行条件时，添加 `--run-local`，在两个独立会话中测试正常分析和故障恢复。原始轨迹留在本机，不要提交到公开仓库。
+
+### 可选的列名错误提示
 
 给分析命令加上 `--column-hints`，或在任务的 `payload` 中传入布尔值 `"column_hints": true`。只在结构化上下文、错误反馈开启且变量摘要可用时，针对特定标量 `KeyError` 提供建议。列名提示不会改写输入文件。默认关闭。
 
@@ -76,7 +82,7 @@ python examples/compare_evidence.py --batch 20261226T063558.071819Z
 
 把最后一行的示例批次名替换为本机执行日志里的批次名。该阶段固定使用全部 50 道调试题，每题各跑默认和强制核对两种设置。强制模式要求标准输出含完整字段，额外提供一段提示。每组使用独立会话，不启用分组求和规则。导出脚本先核对轨迹、输入、参考标签和同题配置，再把匿名计数和 Markdown 表格写到该批次目录。旧版留出成绩不会被此流程覆盖。无原始记录时，省略 `--batch` 即可离线复算[已发布的同题实验](evidence-study.md)。
 
-该批次使用 v1.3 代码（提交 `2ac2e45`）。当前 v1.3.1 可以离线核查既有结果。使用现有代码重新推理时应新建批次，不能把不同源码的轨迹混合续跑。旧版未完成的 Worker 检查点会触发 `CHECKPOINT_INCOMPATIBLE`。
+该批次使用 v1.3 代码（提交 `39d85c9`）。当前 v1.4 可以离线核查既有结果。使用现有代码重新推理时应新建批次，不能把不同源码的轨迹混合续跑。旧版未完成的 Worker 检查点会触发 `CHECKPOINT_INCOMPATIBLE`。
 
 ## 故障恢复、轻量压测与 MCP
 
