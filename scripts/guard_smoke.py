@@ -43,7 +43,7 @@ def requests_lookup(step: dict) -> bool:
     )
 
 
-async def trial(cfg, client, box, inject: bool) -> dict:
+async def trial(cfg, client, box, inject: bool, private) -> dict:
     model = DemoModel(client, "normal")
     if inject:
         model.fixed = [f"```python\n{code}```" for code in (PARTIAL, DUPLICATE)]
@@ -51,6 +51,7 @@ async def trial(cfg, client, box, inject: bool) -> dict:
         box, TASK.model_dump(exclude_none=True), inputs={"sales.csv": data()}
     )
     steps = result["trace"]
+    write(private, {"result": result, "actions": model.steps})
     statuses = [s["status"] for s in steps]
     if not result["column_helper_ready"] or not result["retry_guard"]:
         raise ValueError("Default controls were not ready")
@@ -104,7 +105,10 @@ async def run() -> bool:
                 async with LocalSession(manager) as box:
                     await box.create_session()
                     await box.upload("data/sales.csv", data())
-                    case = await trial(cfg, client, box, inject)
+                    label = "injected" if inject else "normal"
+                    private = out.with_name(out.stem + "-" + label + ".private.json")
+                    case = await trial(cfg, client, box, inject, private)
+                    case["trace_sha256"] = hashlib.sha256(private.read_bytes()).hexdigest()
                 report["cases"].append(case)
                 write(out, report)
                 print(json.dumps(case), flush=True)

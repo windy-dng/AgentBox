@@ -268,3 +268,38 @@ def test_frozen_guard_audit_separates_blocked_predictions_and_actual_observation
     modified["steps"][1]["observation"] = "invented"
     with pytest.raises(ValueError):
         _check_retry_evidence(result, modified)
+
+
+@pytest.mark.parametrize("mode", ["codeblock", "tools"])
+def test_raw_group_task_requests_reload_without_leaking_reference_values(mode):
+    job = Job(
+        question="rank",
+        files=["data.csv"],
+        group_sum_check=GroupSumCheck(group_by="region", value="amount"),
+    )
+    original = b"region,amount \nPrivateX,87061\nPrivateY,5304\n"
+    wrong = "@region[Other] @first[90] @second[5] @gap[85]"
+    right = "@region[PrivateX] @first[87061] @second[5304] @gap[81757]"
+    model = ScriptedLLM(
+        proposals(mode, FIRST, REPEAT, "print(stale)", wrong, "print(fresh)", right)
+    )
+    session = SequenceSession(
+        OK, BAD, {"status": "ok", "stdout": wrong}, {"status": "ok", "stdout": right}
+    )
+    result = asyncio.run(
+        CodeAct(Settings(agent_mode=mode), model).run(
+            session, job.model_dump(exclude_none=True), inputs={"data.csv": original}
+        )
+    )
+    assert result["status"] == "succeeded" and result["retry_block_count"] == 1
+    assert result["verification"] == "group_sum_matched" and result["evidence_corrections"] == 1
+    assert result["evidence_step"] == 5
+    for prompt in (
+        model.calls[2]["messages"][0],
+        model.calls[2]["messages"][-1],
+        model.calls[4]["messages"][-1],
+    ):
+        text = prompt["content"]
+        assert "重新读取" in text and "原始单位" in text
+        assert not any(key in text for key in ("PrivateX", "PrivateY", "87061", "5304", "81757"))
+    assert "不做单位换算" not in model.calls[-1]["messages"][0]["content"]

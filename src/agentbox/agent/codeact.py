@@ -21,6 +21,7 @@ from .prompts import (
     EVIDENCE_CORRECTIONS,
     EXECUTE_TOOL,
     PROMPT_VERSION,
+    RELOAD_GROUP_INPUT,
     RETRY_BLOCKED,
     preview_code,
     system_prompt,
@@ -373,7 +374,7 @@ class CodeAct:
             return view, restarted
 
         def instructions(*, first: bool = False) -> str:
-            return system_prompt(
+            base = system_prompt(
                 mode,
                 bool(fmt),
                 first_cell=first,
@@ -381,6 +382,11 @@ class CodeAct:
                 column_matching=state.column_helper_ready,
                 retry_guard=state.retry_guard,
             )
+            # A full-table check has an explicit source and unit contract. A generic
+            # "reuse the converted values" suggestion can be wrong for that contract.
+            if expected and state.retry_pending:
+                return base + RELOAD_GROUP_INPUT
+            return base
 
         if not state.messages:
             preview = ""
@@ -513,6 +519,8 @@ class CodeAct:
                         correction = EVIDENCE_CORRECTIONS[verdict]
                         if verdict == "group_sum_mismatch" and expected:
                             correction += expected.mismatch_hint(fields)
+                            if any(t.get("status") == "retry_blocked" for t in state.trace):
+                                correction += RELOAD_GROUP_INPUT
                         state.messages.append({"role": "user", "content": correction})
                         await event("evidence_correction", {"step": state.steps, "reason": verdict})
                         await save()
@@ -541,7 +549,10 @@ class CodeAct:
                 hits = sum(t.get("status") == "retry_blocked" for t in state.trace)
                 if hits >= s.repeat_limit or state.steps >= max_steps:
                     return await finish("retry_guard_limit")
-                view = RETRY_BLOCKED if feedback else "代码未执行。请从原始数据重新计算。"
+                if expected:
+                    view = "该代码未执行。" + RELOAD_GROUP_INPUT
+                else:
+                    view = RETRY_BLOCKED if feedback else "代码未执行。请从原始数据重新计算。"
             else:
                 await event("code", {"step": state.steps, "code": code})
                 view, restarted = await execute(code)
@@ -557,6 +568,8 @@ class CodeAct:
                     elif turn["status"] in {"error", "timeout"}:
                         state.retry_watch = review.after_failure
             if mode == "tools":
+                if expected:
+                    state.messages[0]["content"] = instructions()
                 state.messages.append(
                     {"role": "tool", "tool_call_id": response.tool_calls[0]["id"], "content": view}
                 )
