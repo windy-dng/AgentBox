@@ -27,6 +27,17 @@ RELOAD_GROUP_INPUT = (
     "只使用新表按题目指定列重新求和、排序并打印全部字段。"
     "不要复用以前的表或汇总结果，不做单位换算、缩放或筛选。"
 )
+GROUP_ROLES = (
+    "本题使用用户 JSON 中 group_sum_check 的两个不同字段。"
+    "group_by 是类别列名，value 是被加总的数值列名。只按类别分组，禁止按数值列分组。"
+    "将两个实际列名依次赋给 by 和 value，再按 "
+    "totals = df.groupby(by)[value].sum().sort_values(ascending=False) 聚合。"
+    "从 totals.index 和 totals.iloc 读取排名及合计，不能直接对明细行排名。"
+)
+GROUP_KEYS = (
+    "表头有空白时，使用 by, value = column_keys(df, [类别列名, 数值列名])，"
+    "两个列名用用户 JSON 提供的字符串替换。"
+)
 EVIDENCE_CORRECTIONS = {
     "evidence_mismatch": (
         "最终答案与最近一次 Python 输出不一致。逐字段照录最近输出，"

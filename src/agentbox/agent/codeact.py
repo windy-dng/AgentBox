@@ -20,6 +20,8 @@ from .llm_client import LLMClient, LLMResponse
 from .prompts import (
     EVIDENCE_CORRECTIONS,
     EXECUTE_TOOL,
+    GROUP_KEYS,
+    GROUP_ROLES,
     PROMPT_VERSION,
     RELOAD_GROUP_INPUT,
     RETRY_BLOCKED,
@@ -384,6 +386,10 @@ class CodeAct:
             )
             # A full-table check has an explicit source and unit contract. A generic
             # "reuse the converted values" suggestion can be wrong for that contract.
+            if expected:
+                base += GROUP_ROLES
+                if state.column_helper_ready:
+                    base += GROUP_KEYS
             if expected and state.retry_pending:
                 return base + RELOAD_GROUP_INPUT
             return base
@@ -518,7 +524,7 @@ class CodeAct:
                         state.evidence_correction_used = True
                         correction = EVIDENCE_CORRECTIONS[verdict]
                         if verdict == "group_sum_mismatch" and expected:
-                            correction += expected.mismatch_hint(fields)
+                            correction += expected.mismatch_hint(fields) + GROUP_ROLES
                             if any(t.get("status") == "retry_blocked" for t in state.trace):
                                 correction += RELOAD_GROUP_INPUT
                         state.messages.append({"role": "user", "content": correction})

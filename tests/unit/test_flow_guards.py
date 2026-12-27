@@ -294,6 +294,9 @@ def test_raw_group_task_requests_reload_without_leaking_reference_values(mode):
     assert result["status"] == "succeeded" and result["retry_block_count"] == 1
     assert result["verification"] == "group_sum_matched" and result["evidence_corrections"] == 1
     assert result["evidence_step"] == 5
+    assert "df.groupby(by)[value]" in model.calls[0]["messages"][0]["content"]
+    assert "df.groupby(by)[value]" in model.calls[4]["messages"][-1]["content"]
+    assert "df.groupby(by)[value]" in model.calls[2]["messages"][0]["content"]
     for prompt in (
         model.calls[2]["messages"][0],
         model.calls[2]["messages"][-1],
