@@ -28,6 +28,8 @@ class Job(Strict):
     format: str | None = Field(None, max_length=16384)
     require_evidence: StrictBool | None = None
     column_hints: StrictBool | None = None
+    column_matching: StrictBool = True
+    retry_guard: StrictBool = True
     group_sum_check: GroupSumCheck | None = None
     model: str | None = Field(None, max_length=128)
     context_strategy: Literal["full", "truncate", "structured"] | None = None

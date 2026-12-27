@@ -255,10 +255,14 @@ async def run(batch: str) -> None:
 
     from agentbox.agent.codeact import CodeAct
     from agentbox.eval.embedded import LocalSession
-    from agentbox.eval.runner import stamp, write
+    from agentbox.eval.runner import source_identity, stamp, write
     from agentbox.runtime.session_manager import SessionManager
 
     header, table, keys, ref, task, labels = inputs(batch)
+    if header["source"] != source_identity():
+        raise ValueError(
+            "This historical trial requires v1.3.1 (bd2f946). Use current CodeAct directly for new runs."
+        )
     cfg = configuration(SANDBOX, "key_probe_" + uuid4().hex, header["configuration"])
     if cfg.scripted or not header["configuration"]["require_evidence"]:
         raise ValueError("This trial requires real inference with strict evidence")

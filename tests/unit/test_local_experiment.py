@@ -142,6 +142,7 @@ def test_offline_embedded_matrix(evidence, tmp_path, monkeypatch):
 
         async def chat(self, messages, tools):
             assert tools is None
+            assert "column_keys" in messages[0]["content"]
             return LLMResponse(
                 content=CELL if len(messages) == 2 else "FINAL ANSWER: @n[10]",
                 usage={"prompt_tokens": 12, "completion_tokens": 10},
@@ -157,6 +158,8 @@ def test_offline_embedded_matrix(evidence, tmp_path, monkeypatch):
             assert content == b"n\n3\n7\n"
 
         async def stream(self, tenant, sid, code, timeout):
+            if "preview" in code:
+                assert "def column_keys(" in code
             yield {
                 "type": "stream",
                 "name": "stdout",

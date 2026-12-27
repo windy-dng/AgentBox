@@ -94,6 +94,51 @@ def _check_execution_evidence(row: dict, trace: dict, task: dict, strict: bool) 
             raise ValueError("Execution evidence missing from observation")
 
 
+def _check_retry_evidence(row: dict, trace: dict) -> None:
+    """A prevented proposal consumes a turn, but cannot have run or supplied evidence."""
+    steps = trace["steps"]
+    events = trace["events"]
+    previews = [e["data"] for e in events if e["type"] == "preview"]
+    ready = bool(
+        previews and previews[0].get("status") == "ok" and not previews[0].get("restarted")
+    )
+    if (
+        row.get("retry_guard") is not True
+        or row.get("column_helper_ready") is not ready
+        or len(previews) != 1
+        or previews[0].get("column_helper_ready") is not ready
+    ):
+        raise ValueError("Inconsistent guard or column preview metadata")
+    blocked = [s for s in steps if s.get("status") == "retry_blocked"]
+    logs = [e["data"] for e in events if e["type"] == "retry_blocked"]
+    if len(blocked) != len(logs) or row.get("retry_block_count") != len(blocked):
+        raise ValueError("Inconsistent retry block count")
+    executed = {e["data"]["step"] for e in events if e["type"] in {"observation", "code"}}
+    for turn, event in zip(blocked, logs, strict=True):
+        number = turn["step"]
+        if (
+            not turn.get("retry_flags")
+            or event != {"step": number, "flags": turn["retry_flags"]}
+            or number in executed
+            or "observation" in turn
+            or not 1 <= number <= len(steps)
+            or steps[number - 1] != turn
+            or any(
+                not 1 <= f["failed_step"] < number
+                or steps[f["failed_step"] - 1]["status"] not in {"error", "timeout"}
+                or f["retry_step"] != number
+                for f in turn["retry_flags"]
+            )
+        ):
+            raise ValueError("Inconsistent blocked proposal")
+    if blocked and row["status"] == "succeeded":
+        last = blocked[-1]["step"]
+        if not any(s.get("status") == "ok" for s in steps[last:]) or (
+            row.get("answers") and (row.get("evidence_step") or 0) <= last
+        ):
+            raise ValueError("No successful execution after blocked proposal")
+
+
 def verified_rows(
     folder: Path,
     meta: dict,
@@ -168,6 +213,11 @@ def verified_rows(
             raise ValueError(f"Final event mismatch for question {i}")
         if "require_evidence" in cfg and cfg.get("protocol") != "single_pass":
             _check_execution_evidence(row, trace, task, cfg["require_evidence"])
+        if (
+            cfg.get("retry_guard_policy") == "check_on_retry"
+            and cfg.get("protocol") != "single_pass"
+        ):
+            _check_retry_evidence(row, trace)
         checks = score(row["answer"] if passed else "", labels[i])
         if any(row.get(k) != v for k, v in checks.items()):
             raise ValueError(f"Score mismatch for question {i}")

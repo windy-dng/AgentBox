@@ -121,7 +121,6 @@ def audit(batch: str) -> dict:
     sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "src")]
     from run_dabench import plan
 
-    from agentbox.agent.prompts import PROMPT_VERSION
     from agentbox.eval.runner import source_identity
     from agentbox.eval.scorer import score
 
@@ -130,6 +129,8 @@ def audit(batch: str) -> dict:
         raise ValueError("Expected a local trial directory")
     meta = json.loads((folder / "summary.json").read_text("utf8"))
     previous = json.loads((ROOT / "docs/column-diagnostics.json").read_text("utf8"))
+    # Audit old observations against their original published sources, never the new prompt.
+    pinned = json.loads((ROOT / "docs/column-case.json").read_text("utf8"))
     spec, (_, questions, labels, data) = plan("evidence")
     raw = (data / "da-dev-tables" / questions[QUESTION]["file_name"]).read_bytes()
     if not (
@@ -139,10 +140,11 @@ def audit(batch: str) -> dict:
         and meta["manifest"] == spec["manifest"] == MANIFEST
         and meta["table_sha256"] == hashlib.sha256(raw).hexdigest() == TABLE
         and meta["configuration"] == spec["groups"][1]
-        and meta["source"] == previous["source"] == source_identity()
+        and meta["source"] == previous["source"] == pinned["source"]
+        and meta["source"]["scorer_sha256"] == source_identity()["scorer_sha256"]
         and meta["model"] == previous["model"]
         and meta["image"] == previous["image"]
-        and meta["prompt_version"] == PROMPT_VERSION
+        and meta["prompt_version"] == pinned["prompt_version"] == "agentbox-codeact-v1.3.1"
     ):
         raise ValueError("Trial is incomplete or a different configuration")
     headers = next(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
@@ -158,6 +160,8 @@ def audit(batch: str) -> dict:
             raise ValueError("Trial trace digest differs")
         full = json.loads(saved)
         result = full["result"]
+        if result["prompt_version"] != meta["prompt_version"]:
+            raise ValueError("Trace version differs from the original trial")
         hit = score(result["answer"] if result["status"] == "succeeded" else "", labels[QUESTION])[
             "correct"
         ]
@@ -280,7 +284,9 @@ async def experiment() -> None:
     original.update(files=[name], require_evidence=True)
     previous = json.loads((ROOT / "docs/column-diagnostics.json").read_text("utf8"))
     if previous["source"] != source_identity():
-        raise ValueError("The case is pinned to the recorded v1.3.1 source")
+        raise ValueError(
+            "For new inference use the current agent. This trial belongs to v1.3.1 (bd2f946)."
+        )
     folder = ROOT / "results/evidence" / ("case-590-" + stamp())
     folder.mkdir(parents=True)
     print("Local report", folder.name, flush=True)

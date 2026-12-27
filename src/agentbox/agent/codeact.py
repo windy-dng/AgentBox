@@ -21,10 +21,12 @@ from .prompts import (
     EVIDENCE_CORRECTIONS,
     EXECUTE_TOOL,
     PROMPT_VERSION,
+    RETRY_BLOCKED,
     preview_code,
     system_prompt,
     user_message,
 )
+from .retry_guard import Risk, inspect_retry
 from .review import guidance, issue
 
 EventHandler = Callable[[str, dict], Awaitable[None]]
@@ -61,6 +63,11 @@ class State(BaseModel):
     correction_used: bool = False
     evidence_correction_used: bool = False
     review_issue: str | None = None
+    column_helper_ready: bool = False
+    retry_guard: bool = True
+    retry_watch: list[Risk] = Field(default_factory=list)
+    retry_aliases: dict[str, tuple[str, str]] = Field(default_factory=dict)
+    retry_pending: bool = False
     final: dict | None = None
 
 
@@ -153,15 +160,22 @@ class CodeAct:
             feedback = s.error_feedback
         max_steps = min(s.max_steps, int(payload.get("max_steps") or s.max_steps))
         fmt = str(payload.get("format") or "")
+        files = payload.get("files") or []
+        matching = payload.get("column_matching", True)
+        guard = payload.get("retry_guard", True)
+        if type(matching) is not bool or type(guard) is not bool:
+            raise ValueError("column_matching and retry_guard must be booleans")
+        column_matching = bool(files) and matching
         require_evidence = bool(payload.get("require_evidence"))
         expected = None
         if payload.get("group_sum_check") is not None:
             check = GroupSumCheck.model_validate(payload["group_sum_check"])
-            files = payload.get("files") or []
             check.validate_contract(files, fmt)
             if not inputs or list(inputs) != files:
                 raise ValueError("group_sum_check requires the original CSV bytes")
-            expected = await asyncio.to_thread(reference, check, inputs[files[0]])
+            expected = await asyncio.to_thread(
+                reference, check, inputs[files[0]], column_matching=matching
+            )
             require_evidence = True
         if require_evidence and not has_field_contract(fmt):
             raise ValueError("require_evidence requires unique @field[...] names in format")
@@ -169,12 +183,18 @@ class CodeAct:
         state = (
             State.model_validate(resume)
             if resume
-            else State(session_id=session.session_id, generation=session.generation)
+            else State(
+                session_id=session.session_id, generation=session.generation, retry_guard=guard
+            )
         )
         if state.final is not None:
             return state.final
         if state.prompt_version != PROMPT_VERSION:
             raise ValueError("Cannot resume a different prompt version")
+        if state.messages and (
+            state.column_helper_ready != column_matching or state.retry_guard != guard
+        ):
+            raise ValueError("Cannot change column matching or retry guard during recovery")
         state.session_id = session.session_id
         state.generation = session.generation
 
@@ -218,6 +238,9 @@ class CodeAct:
                 "kernel_restarts": sum(o.get("restarted", False) for o in state.trace),
                 "model": signal,
                 "verification": verification,
+                "column_helper_ready": state.column_helper_ready,
+                "retry_guard": state.retry_guard,
+                "retry_block_count": sum(t.get("status") == "retry_blocked" for t in state.trace),
             }
             if expected:
                 result["group_sum_check"] = {"rows": expected.rows, "groups": expected.groups}
@@ -237,7 +260,10 @@ class CodeAct:
             )
             return result
 
+        preview_error = "preview_failed"
+
         async def execute(cell: str, preview: bool = False) -> tuple[str, bool]:
+            nonlocal preview_error
             result = await session.execute(cell, timeout_s=s.default_exec_timeout_s)
             status = result["status"]
             state.codes.append(cell)
@@ -288,6 +314,20 @@ class CodeAct:
                     rec["column_hint"], detail = help_for_key
                     view += "\n\n[Column lookup] " + detail
                     rec["observation"] = truncate(view, 2000, 1000)
+            error = result.get("error")
+            if (
+                state.column_helper_ready
+                and feedback
+                and not restarted
+                and status == "error"
+                and isinstance(error, dict)
+                and error.get("ename") == "KeyError"
+            ):
+                view += (
+                    "\n\n[Column helper] 若是表头查找失败，请用 column_keys(df, key) 查找唯一原始列名。"
+                    "如果没有唯一匹配，请查看实际表头，不要重复使用相同的键。"
+                )
+                rec["observation"] = truncate(view, 2000, 1000)
             if not preview and fmt and status == "ok" and not restarted:
                 stdout = str(result.get("stdout") or "")
                 problem = issue(cell, stdout)
@@ -313,6 +353,17 @@ class CodeAct:
                     view += "\n\n[Python output review] " + hint
                     rec["review_hint"] = hint
             if preview:
+                state.column_helper_ready = column_matching and status == "ok" and not restarted
+                rec["column_helper_ready"] = state.column_helper_ready
+                if (
+                    column_matching
+                    and status == "error"
+                    and isinstance(error, dict)
+                    and error.get("ename") == "ValueError"
+                    and error.get("evalue") == "Duplicate raw column labels"
+                ):
+                    preview_error = "duplicate_headers"
+                    rec["column_issue"] = preview_error
                 await event("preview", rec)
             else:
                 if fmt and not restarted:
@@ -323,15 +374,19 @@ class CodeAct:
 
         def instructions(*, first: bool = False) -> str:
             return system_prompt(
-                mode, bool(fmt), first_cell=first, require_evidence=require_evidence
+                mode,
+                bool(fmt),
+                first_cell=first,
+                require_evidence=require_evidence,
+                column_matching=state.column_helper_ready,
+                retry_guard=state.retry_guard,
             )
 
         if not state.messages:
-            files = payload.get("files") or []
             preview = ""
             if files:
                 try:
-                    cell = preview_code(files)
+                    cell = preview_code(files, column_matching=column_matching)
                 except ValueError:
                     return await finish("invalid_file")
                 preview, restarted = await execute(cell, True)
@@ -340,7 +395,7 @@ class CodeAct:
                     or state.generation != session.generation
                     or restarted
                 ):
-                    return await finish("preview_failed")
+                    return await finish(preview_error)
             state.messages = [
                 {
                     "role": "system",
@@ -400,6 +455,9 @@ class CodeAct:
                 message["tool_calls"] = response.tool_calls
             state.messages.append(message)
             if code is None:
+                if state.retry_pending:
+                    turn["status"] = "unresolved_retry"
+                    return await finish("unresolved_retry")
                 if state.review_issue:
                     turn["status"] = "unresolved_review"
                     return await finish("unresolved_review")
@@ -431,7 +489,14 @@ class CodeAct:
                 if fields:
                     verdict, evidence_step = compare(state.trace, fields)
                     # A known mismatch can never be cleared by printing unrelated output.
-                    mandatory = require_evidence or state.evidence_correction_used
+                    mandatory = (
+                        require_evidence
+                        or state.evidence_correction_used
+                        or (
+                            has_field_contract(fmt)
+                            and any(t.get("status") == "retry_blocked" for t in state.trace)
+                        )
+                    )
                     if (
                         expected
                         and verdict == "execution_matched"
@@ -463,12 +528,34 @@ class CodeAct:
             ):
                 turn["status"] = "repeat_limit"
                 return await finish("repeat_limit")
-            await event("code", {"step": state.steps, "code": code})
-            view, restarted = await execute(code)
-            if restarted:
-                return await finish("kernel_restarted")
-            if turn["status"] == "interrupted":
-                return await finish("interrupted")
+            review = (
+                inspect_retry(code, state.steps, state.retry_watch, state.retry_aliases)
+                if guard
+                else None
+            )
+            if review and review.flags:
+                # A declined proposal is a model turn, never an execution or replay cell.
+                state.retry_pending = True
+                turn.update(status="retry_blocked", retry_flags=review.flags)
+                await event("retry_blocked", {"step": state.steps, "flags": review.flags})
+                hits = sum(t.get("status") == "retry_blocked" for t in state.trace)
+                if hits >= s.repeat_limit or state.steps >= max_steps:
+                    return await finish("retry_guard_limit")
+                view = RETRY_BLOCKED if feedback else "代码未执行。请从原始数据重新计算。"
+            else:
+                await event("code", {"step": state.steps, "code": code})
+                view, restarted = await execute(code)
+                if restarted:
+                    return await finish("kernel_restarted")
+                if turn["status"] == "interrupted":
+                    return await finish("interrupted")
+                if review:
+                    state.retry_aliases = review.aliases
+                    if turn["status"] == "ok":
+                        state.retry_watch = review.after_success
+                        state.retry_pending = False
+                    elif turn["status"] in {"error", "timeout"}:
+                        state.retry_watch = review.after_failure
             if mode == "tools":
                 state.messages.append(
                     {"role": "tool", "tool_call_id": response.tool_calls[0]["id"], "content": view}

@@ -19,6 +19,18 @@ from agentbox.sdk import AsyncAgentBox
 
 def add_check_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
+        "--column-matching",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Provide unique whitespace-aware column selection in file tasks (default on)",
+    )
+    parser.add_argument(
+        "--retry-guard",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Block repeated arithmetic on a possibly modified column (default on)",
+    )
+    parser.add_argument(
         "--column-hints", action="store_true", help="Explain whitespace-related pandas KeyErrors"
     )
     parser.add_argument(
@@ -40,6 +52,8 @@ def analysis_job(args: argparse.Namespace) -> Job:
         format=args.format,
         require_evidence=args.require_evidence,
         column_hints=args.column_hints,
+        column_matching=args.column_matching,
+        retry_guard=args.retry_guard,
         group_sum_check=GroupSumCheck(group_by=check[0], value=check[1]) if check else None,
     )
 
@@ -52,7 +66,9 @@ def input_report(job: Job, inputs: dict[str, bytes]) -> dict:
         bytes=sum(map(len, inputs.values())),
     )
     if job.group_sum_check:
-        ref = reference(job.group_sum_check, inputs[job.files[0]])
+        ref = reference(
+            job.group_sum_check, inputs[job.files[0]], column_matching=job.column_matching
+        )
         report["group_sum_check"] = {"rows": ref.rows, "groups": ref.groups}
     return report
 
@@ -69,6 +85,9 @@ def public_answer(result: dict) -> dict:
         "steps",
         "execution_errors",
         "column_hint_count",
+        "column_helper_ready",
+        "retry_guard",
+        "retry_block_count",
         "format_corrections",
         "usage",
         "usage_complete",

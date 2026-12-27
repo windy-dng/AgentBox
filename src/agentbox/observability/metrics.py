@@ -49,6 +49,8 @@ def record_answer_check(result: dict) -> None:
             "evidence_missing",
             "evidence_mismatch",
             "unresolved_review",
+            "unresolved_retry",
+            "retry_guard_limit",
             "invalid_format",
             "REPLAY_DIVERGED",
         ):

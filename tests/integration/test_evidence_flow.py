@@ -311,3 +311,186 @@ def test_worker_takeover_replays_visible_output(
                 assert events.count("replayed") == 1
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_column_keys_and_pre_execution_guard_with_real_sse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    """A partially executed cell must not divide the same numbers twice."""
+    name = "units." + suffix
+    blob = b"region,value \nA,150\nB,230\n"
+    reader = "read_csv"
+    if suffix == "xlsx":
+        from openpyxl import Workbook
+
+        data = io.BytesIO()
+        book = Workbook()
+        for row in (["region", "value "], ["A", 150], ["B", 230]):
+            book.active.append(row)
+        book.save(data)
+        book.close()
+        blob, reader = data.getvalue(), "read_excel"
+
+    first = (
+        f"import pandas as pd\ndf=pd.{reader}('/workspace/data/{name}')\n"
+        "col=column_keys(df,'value')\ndf[col] //= 10\nraise ValueError('after conversion')"
+    )
+    duplicate = "df[column_keys(df, 'value')] //= 10\nprint('must not run')"
+    recover = (
+        "selected=column_keys(df, [' value', 'region'])\n"
+        "assert df[selected].iloc[:,0].tolist()==[15,23]\n"
+        "print(f'@total[{df[selected[0]].sum()}]')"
+    )
+    llm = ScriptedLLM(
+        [f"```python\n{code}\n```" for code in [first, duplicate, recover]]
+        + ["FINAL ANSWER: @total[38]"]
+    )
+    monkeypatch.setattr(worker, "make_llm", lambda *args: llm)
+
+    async def run():
+        async with stack(tmp_path, monkeypatch, "codeblock", (name, blob)) as (queue, sdk, manager):
+            task = await sdk.submit_task(
+                {"question": "Sum after scaling", "files": [name], "format": "@total[n]"}
+            )
+            delivery = await queue.receive("one", block_ms=0)
+            assert delivery and delivery.tid == task["task_id"]
+            await worker.run_delivery(queue, delivery)
+            result = (await sdk.get_task(delivery.tid))["result"]
+            assert (
+                result["answer"] == "@total[38]" and result["verification"] == "execution_matched"
+            )
+            assert (
+                result["steps"] == 4
+                and result["execution_errors"] == 1
+                and result["evidence_step"] == 3
+            )
+            assert (
+                result["trace"][1]["status"] == "retry_blocked"
+                and "observation" not in result["trace"][1]
+            )
+            events = [e async for e in sdk.stream_task_events(delivery.tid)]
+            assert [e["data"]["step"] for e in events if e["event"] == "code"] == [1, 3]
+            assert [e["data"]["step"] for e in events if e["event"] == "observation"] == [1, 3]
+            blocked = [e for e in events if e["event"] == "retry_blocked"]
+            assert len(blocked) == 1 and blocked[0]["data"]["flags"][0]["failed_step"] == 1
+            assert "value" not in str(blocked[0]["data"])
+            assert next(e for e in events if e["event"] == "preview")["data"]["column_helper_ready"]
+            resumed = [e async for e in sdk.stream_task_events(delivery.tid, events[-2]["id"])]
+            assert resumed == events[-1:] and resumed[0]["event"] == "done"
+            final = resumed[0]["data"]
+            assert (
+                final["retry_guard"]
+                and final["retry_block_count"] == 1
+                and final["column_helper_ready"]
+            )
+            assert not manager.slots and await queue.load(delivery) is None
+
+    asyncio.run(run())
+
+
+def test_replay_after_partial_failure_restores_helper_and_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deliberately lose the first kernel. Rebuild committed cells under another Worker."""
+    blob = b"n \n150\n230\n"
+    first = (
+        "import pandas as pd\ndf=pd.read_csv('/workspace/data/n.csv')\n"
+        "df[column_keys(df,'n')] //= 10\nraise ValueError('after write')"
+    )
+    duplicate = "df[column_keys(df,'n')] //= 10\nprint('must not run')"
+    final = "values=df[column_keys(df, 'n')]\nassert values.tolist()==[15,23]\nprint(f'@total[{values.sum()}]')"
+
+    async def run():
+        async with stack(tmp_path, monkeypatch, "tools", ("n.csv", blob)) as (queue, sdk, manager):
+            job = await sdk.submit_task(
+                {"question": "sum", "files": ["n.csv"], "format": "@total[value]"}
+            )
+            old = await queue.receive("first", block_ms=0)
+            assert old and old.tid == job["task_id"]
+            guard = await worker.restore(queue, old, sdk, {"n.csv": blob})
+            model = ScriptedLLM([scripted_call(first, "init")])
+            with pytest.raises(RuntimeError, match="no responses left"):
+                await CodeAct(queue.settings, model).run(
+                    guard,
+                    old.task["payload"],
+                    checkpoint=guard.save,
+                    emit=lambda k, d: queue.emit(old, k, d),
+                )
+            saved = await queue.load(old)
+            assert saved and saved.state["retry_watch"] and saved.state["column_helper_ready"]
+            assert saved.state["code_statuses"] == ["ok", "error"]
+            await guard.execute("df = None")
+            await sdk.close_session()
+            await asyncio.sleep(0.4)
+            second = await queue.receive("takeover", block_ms=0)
+            assert second and second.attempt == 2 and second.tid == old.tid
+            llm = ScriptedLLM(
+                [scripted_call(duplicate, "unsafe"), scripted_call(final, "repair"), "@total[38]"]
+            )
+            monkeypatch.setattr(worker, "make_llm", lambda *args: llm)
+            await worker.run_delivery(queue, second)
+            result = (await sdk.get_task(old.tid))["result"]
+            assert result["answer"] == "@total[38]" and result["retry_block_count"] == 1
+            assert result["column_helper_ready"] and result["evidence_step"] == 3
+            events = [e async for e in sdk.stream_task_events(old.tid)]
+            assert [e["data"]["steps"] for e in events if e["event"] == "replayed"] == [2]
+            assert [e["data"]["step"] for e in events if e["event"] == "retry_blocked"] == [2]
+            assert sum(e["event"] == "done" for e in events) == 1
+            assert await queue.load(second) is None and not manager.slots
+
+    asyncio.run(run())
+
+
+def test_ambiguous_keys_are_not_resolved_to_the_first_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code = "import pandas as pd\ndf=pd.read_csv('/workspace/data/n.csv')\nprint(df[column_keys(df,'n')].sum())"
+    llm = ScriptedLLM([scripted_call(code)])
+    monkeypatch.setattr(worker, "make_llm", lambda *args: llm)
+
+    async def run():
+        async with stack(tmp_path, monkeypatch, "tools", ("n.csv", b"n ,n\n1,2\n")) as (
+            queue,
+            sdk,
+            manager,
+        ):
+            job = await sdk.submit_task({"question": "sum", "files": ["n.csv"], "max_steps": 1})
+            ticket = await queue.receive("names", block_ms=0)
+            assert ticket and ticket.tid == job["task_id"]
+            await worker.run_delivery(queue, ticket)
+            result = (await sdk.get_task(ticket.tid))["result"]
+            assert result["status"] == "failed" and not result["answer"]
+            assert (
+                result["execution_errors"] == 1
+                and "Ambiguous column" in result["trace"][0]["observation"]
+            )
+            assert not manager.slots
+
+    asyncio.run(run())
+
+
+def test_raw_duplicate_headers_fail_before_the_first_model_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = ScriptedLLM([])
+    monkeypatch.setattr(worker, "make_llm", lambda *args: llm)
+
+    async def run():
+        async with stack(tmp_path, monkeypatch, "tools", ("n.csv", b"n,n\n1,2\n")) as (
+            queue,
+            sdk,
+            manager,
+        ):
+            job = await sdk.submit_task({"question": "sum", "files": ["n.csv"]})
+            ticket = await queue.receive("names", block_ms=0)
+            assert ticket and ticket.tid == job["task_id"]
+            await worker.run_delivery(queue, ticket)
+            result = (await sdk.get_task(ticket.tid))["result"]
+            assert result["error"] == "duplicate_headers" and not result["column_helper_ready"]
+            assert not llm.calls and not manager.slots
+            events = [e async for e in sdk.stream_task_events(ticket.tid)]
+            assert events[-1]["data"]["error"] == "duplicate_headers"
+            assert not any(e["event"] in {"step", "code", "answer"} for e in events)
+
+    asyncio.run(run())

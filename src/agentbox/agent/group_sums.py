@@ -79,7 +79,9 @@ def _invalid() -> BoxError:
     )
 
 
-def reference(check: GroupSumCheck, content: bytes) -> GroupReference:
+def reference(
+    check: GroupSumCheck, content: bytes, *, column_matching: bool = True
+) -> GroupReference:
     if len(content) > MAX_BYTES:
         raise BoxError("GROUP_CHECK_LIMIT", "CSV exceeds independent check limit", 413)
     totals: dict[str, int] = {}
@@ -93,11 +95,14 @@ def reference(check: GroupSumCheck, content: bytes) -> GroupReference:
                 or len(headers) > 512
                 or any(not header.strip() for header in headers)
                 or len(set(headers)) != len(headers)
-                or check.group_by not in headers
-                or check.value not in headers
             ):
                 raise _invalid()
-            by, amount = headers.index(check.group_by), headers.index(check.value)
+            # Resolve independently from the original CSV, not the kernel or model.
+            lookup = [h.strip() for h in headers] if column_matching else headers
+            keys = (check.group_by, check.value.strip() if column_matching else check.value)
+            if keys[0] == keys[1] or any(lookup.count(key) != 1 for key in keys):
+                raise _invalid()
+            by, amount = (lookup.index(key) for key in keys)
             for rows, row in enumerate(records, start=1):
                 if len(row) != len(headers):
                     raise _invalid()

@@ -4,7 +4,7 @@ from agentbox.agent.answer import validated_answer
 from agentbox.agent.codeact import EventHandler, Session, State, _meter, parse_action
 from agentbox.agent.context import ContextStrategy, observation, truncate
 from agentbox.agent.llm_client import LLMClient
-from agentbox.agent.prompts import PROMPT_VERSION, preview_code, user_message
+from agentbox.agent.prompts import COLUMN_GUIDE, PROMPT_VERSION, preview_code, user_message
 from agentbox.agent.review import ANALYSIS_GUIDE, issue
 from agentbox.config import Settings
 
@@ -40,6 +40,7 @@ async def single_pass(
             usage=s.usage,
             usage_complete=s.usage_complete,
             prompt_version=PROMPT_VERSION,
+            column_helper_ready=s.column_helper_ready,
             trace=s.trace,
             steps=len(s.trace),
             outputs=s.outputs,
@@ -75,6 +76,8 @@ async def single_pass(
             observation=truncate(view, 2000, 1000),
         )
         if preview:
+            s.column_helper_ready = r["status"] == "ok" and not reset
+            rec["column_helper_ready"] = s.column_helper_ready
             await emit("preview", rec)
         else:
             s.trace[-1].update(rec)
@@ -91,7 +94,7 @@ async def single_pass(
         if pre["status"] != "ok" or reset:
             return await finish("preview_failed")
     s.messages = [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": SYSTEM + (COLUMN_GUIDE if s.column_helper_ready else "")},
         {"role": "user", "content": user_message(payload, preview)},
     ]
     await emit("step", {"step": 1})

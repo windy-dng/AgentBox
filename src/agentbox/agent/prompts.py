@@ -3,9 +3,24 @@
 import json
 from pathlib import PureWindowsPath
 
+from .column_keys import definition
 from .review import ANALYSIS_GUIDE
 
-PROMPT_VERSION = "agentbox-codeact-v1.3.1"
+PROMPT_VERSION = "agentbox-codeact-v1.4"
+COLUMN_GUIDE = (
+    "内核已提供 column_keys(df, keys)，不必定义或导入。取列时请用 "
+    "df[column_keys(df, '列名')] 或 df[column_keys(df, 列名列表)]。"
+    "函数按名称两端去空白后的唯一匹配返回原始标签，重名或缺失时请核对表头，不要猜测。"
+)
+RETRY_GUIDE = (
+    "执行报错不会撤销已完成的赋值。重试时先检查变量和单位，"
+    "从未修改的源列生成新特征，或重新读取原文件后再变换。"
+)
+RETRY_BLOCKED = (
+    "该代码未执行。先前失败的代码可能已修改这一列，重复换算会改变结果。"
+    "请从原文件重新读取数据再计算，或核对现有结果并跳过已执行的换算。"
+    "不要只修改代码注释。提交答案前须成功执行修正后的分析。"
+)
 EVIDENCE_CORRECTIONS = {
     "evidence_mismatch": (
         "最终答案与最近一次 Python 输出不一致。逐字段照录最近输出，"
@@ -42,6 +57,8 @@ def system_prompt(
     first_cell: bool = False,
     version: str = PROMPT_VERSION,
     require_evidence: bool = False,
+    column_matching: bool = False,
+    retry_guard: bool = False,
 ) -> str:
     base = (
         "你是数据分析助手。每轮仅执行一段 Python 或提交最终答案。"
@@ -53,11 +70,21 @@ def system_prompt(
         "输出只需要关键统计量和证据，报错时调整方法，不要重复同一动作。"
     )
     if (
-        version in (PROMPT_VERSION, "agentbox-codeact-v1.3", "agentbox-codeact-v1.2")
+        version
+        in (
+            PROMPT_VERSION,
+            "agentbox-codeact-v1.3.1",
+            "agentbox-codeact-v1.3",
+            "agentbox-codeact-v1.2",
+        )
         and mode == "codeblock"
         and closed_form
     ):
         base += ANALYSIS_GUIDE
+    if column_matching:
+        base += COLUMN_GUIDE
+    if retry_guard:
+        base += RETRY_GUIDE
     if require_evidence:
         base += (
             "必须先执行 Python。在最后一段成功的代码中，用 print 一次给出全部 @字段[值]，"
@@ -97,7 +124,7 @@ def user_message(payload: dict, preview: str) -> str:
     )
 
 
-def preview_code(files: list[str]) -> str:
+def preview_code(files: list[str], *, column_matching: bool = True) -> str:
     """Previews are observations, never inserted into the system message."""
     for name in files:
         path = PureWindowsPath(name)
@@ -114,10 +141,18 @@ def preview_code(files: list[str]) -> str:
     # repr of strings here only, never interpolate file contents or Python expressions.
     from inspect import getsource
 
-    return getsource(_agentbox_preview) + f"\n_agentbox_preview({files!r})\ndel _agentbox_preview"
+    # A single committed cell preserves the helper during Worker replay, with no extra turn.
+    setup = definition() + "\n" if column_matching else ""
+    return (
+        setup
+        + getsource(_agentbox_preview)
+        + f"\n_agentbox_preview({files!r}, check_headers={column_matching!r})\ndel _agentbox_preview"
+    )
 
 
-def _agentbox_preview(files: list[str], root: str = "/workspace/data/") -> None:
+def _agentbox_preview(
+    files: list[str], root: str = "/workspace/data/", *, check_headers: bool = True
+) -> None:
     """Standalone cell submitted only to the kernel. Trusted fixed fixtures also exercise it in tests."""
     import json
 
@@ -125,11 +160,17 @@ def _agentbox_preview(files: list[str], root: str = "/workspace/data/") -> None:
 
     for name in files:
         path = root + name
-        frame = (
-            pd.read_excel(path, engine="openpyxl")
-            if name.lower().endswith(".xlsx")
-            else pd.read_csv(path)
-        )
+        excel = name.lower().endswith(".xlsx")
+        reader = pd.read_excel if excel else pd.read_csv
+        options = {"engine": "openpyxl"} if excel else {}
+        if check_headers:
+            # pandas would turn identically named headers into e.g. amount and amount.1.
+            first = reader(path, header=None, nrows=1, dtype=str, keep_default_na=False, **options)
+            if not first.empty:
+                named = [value for value in first.iloc[0] if value != ""]
+                if len(named) != len(set(named)):
+                    raise ValueError("Duplicate raw column labels")
+        frame = reader(path, **options)
         print(
             json.dumps(
                 dict(

@@ -135,6 +135,9 @@ async def run(args: argparse.Namespace, *, local: Embedded | None = None) -> Non
     }
     conf.update(
         prompt_version=PROMPT_VERSION,
+        # Keep the single-pass comparison to one factor. It has no retry to guard.
+        column_matching=True,
+        retry_guard_policy="check_on_retry",
         require_evidence=require_evidence,
         split=args.split,
         ids=ids,

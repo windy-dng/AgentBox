@@ -343,6 +343,9 @@ class TaskQueue:
             "evidence_corrections",
             "group_sum_check",
             "column_hint_count",
+            "column_helper_ready",
+            "retry_guard",
+            "retry_block_count",
         ):
             if key in result:
                 event[key] = result[key]
